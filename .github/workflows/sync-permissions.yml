@@ -66,6 +66,7 @@ jobs:
       - name: Create Pull Request with GitHub CLI
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+        shell: bash
         run: |
           # Use a fixed branch name so that unmerged PRs are not duplicated
           BRANCH_NAME="feature/sync-permissions"
