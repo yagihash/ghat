@@ -39,6 +39,7 @@ jobs:
               - '**/action.yaml'
               - '.github/jactionlint.yaml'
               - '.github/jactionlint.yml'
+              - '.github/jactionlint-baseline.json'
               - '.ghalint.yaml'
               - '.ghalint.yml'
               - 'ghalint.yaml'
@@ -68,7 +69,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: yagihash/actions/check-actions-security@9f208d1c7c8bdccc9fb897307a18b15375ee5000 # v0.2.0
+      - uses: yagihash/actions/check-actions-security@9523f466327c0906d3401ad46cb5c20ff6d75ab6 # v0.3.0
 
   test:
     needs: changes
