@@ -8,6 +8,10 @@ on:
 env:
   REGISTRY: ghcr.io
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   build:
     if: "github.event.forced || !startsWith(github.event.head_commit.message, 'chore: pin Docker image digest')"

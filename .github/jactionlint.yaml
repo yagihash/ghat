@@ -4,6 +4,3 @@ paths:
   .github/workflows/**/*.yml:
     ignore:
       - 'file "/(ghat|post)" does not exist'
-
-# 既存の指摘は .github/jactionlint-baseline.json に記録している（jactionlint --baseline-write で出力）。
-baseline: auto
