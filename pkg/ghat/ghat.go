@@ -16,6 +16,9 @@ package ghat
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/yagihash/ghat/v2/internal/client"
@@ -33,6 +36,8 @@ type App struct {
 	appID   string
 	baseURL string
 	signer  signerIface
+	// httpClient replaces the default HTTP client. Tests only.
+	httpClient *http.Client
 }
 
 // New constructs an App.
@@ -71,19 +76,23 @@ func newApp(appID string, signer signerIface, baseURL string) *App {
 // repositories is an optional list of repository names to scope the token to.
 // Pass nil to grant access to all repositories the installation can access.
 func (a *App) CreateGitHubAppToken(ctx context.Context, owner string, permissions map[string]string, repositories []string) (string, error) {
+	if err := a.checkBaseURL(); err != nil {
+		return "", err
+	}
+
 	signedJWT, err := jwt.Build(ctx, a.signer, a.appID, time.Now())
 	if err != nil {
 		return "", err
 	}
 
-	c := client.New(a.baseURL, signedJWT)
+	c := a.newClient(signedJWT)
 
-	installation, err := c.GetInstallationByOwner(owner)
+	installation, err := c.GetInstallationByOwner(ctx, owner)
 	if err != nil {
 		return "", err
 	}
 
-	accessToken, err := c.GetInstallationAccessToken(installation.ID, permissions, repositories)
+	accessToken, err := c.GetInstallationAccessToken(ctx, installation.ID, permissions, repositories)
 	if err != nil {
 		return "", err
 	}
@@ -96,6 +105,26 @@ func (a *App) CreateGitHubAppToken(ctx context.Context, owner string, permission
 //
 // token is the value previously returned by CreateGitHubAppToken.
 func (a *App) RevokeGitHubAppToken(ctx context.Context, token string) error {
+	if err := a.checkBaseURL(); err != nil {
+		return err
+	}
+
+	return a.newClient(token).DeleteInstallationAccessToken(ctx)
+}
+
+// checkBaseURL rejects a base URL that would send the App JWT or the issued
+// token over plaintext. New has no error return, so this runs on each call.
+func (a *App) checkBaseURL() error {
+	if !strings.HasPrefix(a.baseURL, "https://") {
+		return fmt.Errorf("ghat: base URL must start with https://: %s", a.baseURL)
+	}
+	return nil
+}
+
+func (a *App) newClient(token string) *client.Client {
 	c := client.New(a.baseURL, token)
-	return c.DeleteInstallationAccessToken()
+	if a.httpClient != nil {
+		c.HTTPClient = a.httpClient
+	}
+	return c
 }

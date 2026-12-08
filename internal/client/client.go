@@ -2,12 +2,22 @@ package client
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"time"
+)
+
+const (
+	// maxResponseBytes bounds a successful JSON response. The real ones are a
+	// few KiB; the limit only matters if BaseURL points at something else.
+	maxResponseBytes = 1 << 20
+	// maxErrorBodyBytes bounds how much of an error response is read and
+	// copied into the returned error (and from there into the job log).
+	maxErrorBodyBytes = 64 << 10
 )
 
 type Client struct {
@@ -39,7 +49,7 @@ func New(baseURL, jwt string) *Client {
 	}
 }
 
-func (c *Client) newRequest(method, path string, body any) (*http.Request, error) {
+func (c *Client) newRequest(ctx context.Context, method, path string, body any) (*http.Request, error) {
 	url := fmt.Sprintf("%s/%s", c.BaseURL, path)
 
 	var bodyReader io.Reader
@@ -51,7 +61,7 @@ func (c *Client) newRequest(method, path string, body any) (*http.Request, error
 		bodyReader = bytes.NewBuffer(jsonBytes)
 	}
 
-	req, err := http.NewRequest(method, url, bodyReader)
+	req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
 	if err != nil {
 		return nil, err
 	}
@@ -66,14 +76,14 @@ func (c *Client) newRequest(method, path string, body any) (*http.Request, error
 	return req, nil
 }
 
-func (c *Client) GetInstallationByOwner(owner string) (*InstallationResponse, error) {
+func (c *Client) GetInstallationByOwner(ctx context.Context, owner string) (*InstallationResponse, error) {
 	if owner == "" {
 		return nil, fmt.Errorf("owner is empty")
 	}
 	// PathEscape prevents path traversal / query injection when owner comes
 	// from untrusted callers of the public pkg/ghat API.
 	path := fmt.Sprintf("users/%s/installation", url.PathEscape(owner))
-	req, err := c.newRequest(http.MethodGet, path, nil)
+	req, err := c.newRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -85,19 +95,22 @@ func (c *Client) GetInstallationByOwner(owner string) (*InstallationResponse, er
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("failed to get installation: %s, body: %s", resp.Status, string(body))
+		body, err := readErrorBody(resp.Body)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get installation: %s (failed to read body: %w)", resp.Status, err)
+		}
+		return nil, fmt.Errorf("failed to get installation: %s, body: %s", resp.Status, body)
 	}
 
 	var installation InstallationResponse
-	if err := json.NewDecoder(resp.Body).Decode(&installation); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&installation); err != nil {
 		return nil, err
 	}
 
 	return &installation, nil
 }
 
-func (c *Client) GetInstallationAccessToken(installationID int64, permissions map[string]string, repos []string) (*AccessTokenResponse, error) {
+func (c *Client) GetInstallationAccessToken(ctx context.Context, installationID int64, permissions map[string]string, repos []string) (*AccessTokenResponse, error) {
 	path := fmt.Sprintf("app/installations/%d/access_tokens", installationID)
 
 	payload := AccessTokenRequest{
@@ -105,7 +118,7 @@ func (c *Client) GetInstallationAccessToken(installationID int64, permissions ma
 		Permissions:  permissions,
 	}
 
-	req, err := c.newRequest(http.MethodPost, path, payload)
+	req, err := c.newRequest(ctx, http.MethodPost, path, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -117,25 +130,25 @@ func (c *Client) GetInstallationAccessToken(installationID int64, permissions ma
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusCreated {
-		body, err := io.ReadAll(resp.Body)
+		body, err := readErrorBody(resp.Body)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get token: %s (failed to read body: %w)", resp.Status, err)
 		}
-		return nil, fmt.Errorf("failed to get token: %s, body: %s", resp.Status, string(body))
+		return nil, fmt.Errorf("failed to get token: %s, body: %s", resp.Status, body)
 	}
 
 	var tokenResp AccessTokenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&tokenResp); err != nil {
 		return nil, err
 	}
 
 	return &tokenResp, nil
 }
 
-func (c *Client) DeleteInstallationAccessToken() error {
+func (c *Client) DeleteInstallationAccessToken(ctx context.Context) error {
 	path := "installation/token"
 
-	req, err := c.newRequest(http.MethodDelete, path, nil)
+	req, err := c.newRequest(ctx, http.MethodDelete, path, nil)
 	if err != nil {
 		return err
 	}
@@ -151,4 +164,12 @@ func (c *Client) DeleteInstallationAccessToken() error {
 	}
 
 	return nil
+}
+
+func readErrorBody(r io.Reader) (string, error) {
+	body, err := io.ReadAll(io.LimitReader(r, maxErrorBodyBytes))
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
 }

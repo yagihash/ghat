@@ -155,10 +155,11 @@ func TestApp_CreateGitHubAppToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv := httptest.NewServer(tt.handler)
+			srv := httptest.NewTLSServer(tt.handler)
 			defer srv.Close()
 
 			app := newApp("12345", tt.signer, srv.URL)
+			app.httpClient = srv.Client()
 			got, err := app.CreateGitHubAppToken(context.Background(), tt.owner, tt.permissions, tt.repos)
 
 			if tt.wantErr {
@@ -220,11 +221,12 @@ func TestApp_RevokeGitHubAppToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv := httptest.NewServer(tt.handler)
+			srv := httptest.NewTLSServer(tt.handler)
 			defer srv.Close()
 
 			// RevokeGitHubAppToken only needs baseURL and token; signer is irrelevant.
 			app := newApp("12345", successfulSigner(), srv.URL)
+			app.httpClient = srv.Client()
 			err := app.RevokeGitHubAppToken(context.Background(), tt.token)
 
 			if tt.wantErr {
@@ -237,5 +239,53 @@ func TestApp_RevokeGitHubAppToken(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
+	}
+}
+
+func TestApp_RejectsPlaintextBaseURL(t *testing.T) {
+	var requests int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+	}))
+	defer srv.Close()
+
+	signed := false
+	signer := &mockSigner{signFn: func(ctx context.Context, data []byte) ([]byte, error) {
+		signed = true
+		return fakeSig, nil
+	}}
+	app := newApp("12345", signer, srv.URL) // http://
+
+	if _, err := app.CreateGitHubAppToken(context.Background(), "owner", nil, nil); err == nil {
+		t.Error("CreateGitHubAppToken: expected error for an http:// base URL")
+	}
+	if err := app.RevokeGitHubAppToken(context.Background(), "ghs_token"); err == nil {
+		t.Error("RevokeGitHubAppToken: expected error for an http:// base URL")
+	}
+	if signed {
+		t.Error("JWT was signed although the base URL was rejected")
+	}
+	if requests != 0 {
+		t.Errorf("%d requests were sent to the plaintext server", requests)
+	}
+}
+
+func TestApp_ContextCancellation(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("request reached the server although the context was cancelled")
+	}))
+	defer srv.Close()
+
+	app := newApp("12345", successfulSigner(), srv.URL)
+	app.httpClient = srv.Client()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := app.CreateGitHubAppToken(ctx, "owner", nil, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("CreateGitHubAppToken error = %v, want context.Canceled", err)
+	}
+	if err := app.RevokeGitHubAppToken(ctx, "ghs_token"); !errors.Is(err, context.Canceled) {
+		t.Errorf("RevokeGitHubAppToken error = %v, want context.Canceled", err)
 	}
 }

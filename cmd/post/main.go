@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 
 	"github.com/yagihash/ghat/v2/internal/actions"
@@ -31,7 +32,7 @@ func realMain() int {
 	}
 
 	c := client.New(args.BaseURL, token)
-	if err := c.DeleteInstallationAccessToken(); err != nil {
+	if err := c.DeleteInstallationAccessToken(context.Background()); err != nil {
 		actions.LogError(err.Error())
 		return exitErr
 	}
