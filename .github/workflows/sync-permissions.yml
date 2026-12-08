@@ -14,8 +14,7 @@ jobs:
       deployment: false
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       id-token: write
 
     steps:
@@ -42,6 +41,7 @@ jobs:
           kms_keyring_id: ${{ secrets.KMS_KEYRING_ID }}
           kms_location: ${{ vars.KMS_LOCATION }}
           kms_project_id: ${{ vars.KMS_PROJECT_ID }}
+          repositories: ghat
           permission_contents: write
           permission_pull_requests: write
 

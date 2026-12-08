@@ -1,0 +1,141 @@
+name: Verify action.yml
+
+# `runs` in action.yml is what users of this action execute: the image digest and the two entrypoints. This workflow
+# checks that a pull request does not change it, except for the image digest in a release pull request.
+#
+# It runs on pull_request_target, so the definition comes from the base branch and a pull request cannot rewrite the
+# check it is subject to. In return, NOTHING from the pull request may be checked out or executed here: both versions
+# of action.yml are read through the API and only compared.
+on:
+  pull_request_target:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  verify-action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+
+    steps:
+      - uses: cicd-sensor/cicd-sensor-action@2bc31a18949a77cd5f5bd452f24f00fbb507cdf6 # v0.0.41
+
+      - name: Fetch action.yml of base and head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fetch() {
+            gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPOSITORY/contents/action.yml?ref=$1"
+          }
+          fetch "$BASE_SHA" > "$RUNNER_TEMP/base.yml"
+          fetch "$HEAD_SHA" > "$RUNNER_TEMP/head.yml"
+
+      # Only build-release.yml, running on a tagpr-from-* branch of this repository, may change the image digest. The
+      # branch name alone is not enough: a fork can name its branch the same way.
+      - name: Classify pull request
+        id: kind
+        env:
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [ "$HEAD_REPOSITORY" = "$REPOSITORY" ] && [[ "$HEAD_REF" =~ ^tagpr-from-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify runs is unchanged
+        env:
+          RELEASE: ${{ steps.kind.outputs.release }}
+        run: |
+          BASE="$RUNNER_TEMP/base.yml"
+          HEAD="$RUNNER_TEMP/head.yml"
+
+          # Compare the parsed value, not a text match: a decoy string elsewhere in the file must not stand in for
+          # the real runs.image.
+          runs_json() {
+            yq -o=json -I=0 "$1" "$2"
+          }
+
+          # The image reference is written exactly once. A second one (in a description, a comment or a duplicated
+          # key) has no legitimate use and is what a parser-confusion attempt would look like.
+          REFS=$(grep -c 'docker://' "$HEAD" || true)
+          if [ "$REFS" != "1" ]; then
+            echo "::error::action.yml must contain exactly one docker:// reference, found $REFS"
+            exit 1
+          fi
+
+          if [ "$RELEASE" = "true" ]; then
+            FILTER='.runs | del(.image)'
+            WHAT="runs (other than runs.image)"
+          else
+            FILTER='.runs'
+            WHAT="runs"
+          fi
+
+          BASE_RUNS=$(runs_json "$FILTER" "$BASE")
+          HEAD_RUNS=$(runs_json "$FILTER" "$HEAD")
+
+          if [ -z "$HEAD_RUNS" ] || [ "$HEAD_RUNS" = "null" ] || [ "$BASE_RUNS" != "$HEAD_RUNS" ]; then
+            echo "::error::$WHAT in action.yml may not be changed by this pull request"
+            echo "Base: $BASE_RUNS"
+            echo "Head: $HEAD_RUNS"
+            exit 1
+          fi
+          echo "OK: $WHAT is unchanged"
+
+      - name: Login to GHCR
+        if: steps.kind.outputs.release == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify the new image digest
+        if: steps.kind.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY: ghcr.io
+          REPOSITORY: ${{ github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          IMAGE="$REGISTRY/$REPOSITORY"
+
+          # imagetools returns the digest of the top-level manifest (index) even when the image also carries
+          # attestation manifests.
+          DIGEST=$(docker buildx imagetools inspect "$IMAGE:$HEAD_REF" --format '{{.Manifest.Digest}}' 2>/dev/null || true)
+          if [ -z "$DIGEST" ]; then
+            echo "::error::$IMAGE:$HEAD_REF not found. The build workflow may not have run yet."
+            exit 1
+          fi
+
+          EXPECTED="docker://$IMAGE@$DIGEST"
+          ACTUAL=$(yq '.runs.image' "$RUNNER_TEMP/head.yml")
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::runs.image does not match the image built for this branch"
+            echo "Expected: $EXPECTED"
+            echo "Actual:   $ACTUAL"
+            exit 1
+          fi
+          echo "OK: runs.image matches $IMAGE:$HEAD_REF"
+
+          # The registry tag can be moved by anything holding packages: write. The attestation cannot be forged that
+          # way: it must come from build-release.yml running on this very branch, which only the release bots can push
+          # to (ruleset "tagpr branch").
+          gh attestation verify "oci://$IMAGE@$DIGEST" \
+            --repo "$REPOSITORY" \
+            --cert-identity "https://github.com/$REPOSITORY/.github/workflows/build-release.yml@refs/heads/$HEAD_REF"
