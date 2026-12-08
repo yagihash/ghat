@@ -88,7 +88,7 @@ docker build -t ghat .
 ```
 
 The Dockerfile uses a two-stage build:
-1. `golang:1.27-alpine` — compiles both binaries with `CGO_ENABLED=0` and compresses with `upx`
+1. `golang:1.27-alpine` — compiles both binaries with `CGO_ENABLED=0`
 2. `alpine:3.23.3` — minimal runtime image
 
 ---
