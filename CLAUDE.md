@@ -51,7 +51,7 @@ ghat/
 ├── .github/
 │   └── workflows/             # CI/CD pipelines (test, edge build, release, linting)
 ├── action.yml                 # GitHub Action metadata (inputs, outputs, Docker entrypoint)
-├── Dockerfile                 # Multi-stage build: golang:1.27-alpine → alpine:3.23.3
+├── Dockerfile                 # Multi-stage build: golang:1.27-alpine → distroless/static
 ├── mise.toml                  # Tool versions (Go) and task runner (build, test, coverage)
 ├── go.mod / go.sum
 ├── renovate.json
@@ -88,8 +88,8 @@ docker build -t ghat .
 ```
 
 The Dockerfile uses a two-stage build:
-1. `golang:1.27-alpine` — compiles both binaries with `CGO_ENABLED=0` and compresses with `upx`
-2. `alpine:3.23.3` — minimal runtime image
+1. `golang:1.27-alpine` — compiles both binaries with `CGO_ENABLED=0`
+2. `gcr.io/distroless/static-debian12` (root variant) — runtime image with only the two binaries and CA certificates. Not `:nonroot`: the runner-mounted `GITHUB_OUTPUT` / `GITHUB_STATE` files are not writable by uid 65532
 
 ---
 
