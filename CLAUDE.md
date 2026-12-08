@@ -241,7 +241,9 @@ All workflows live in `.github/workflows/`.
 |----------|---------|---------|
 | `ci.yml` | PR, push to `main` | Runs `check-actions-security` (ghalint + jactionlint) / `test` (`go test -v -cover -race ./...`) / `verify` (action.yml image digest), aggregated by the `ci-ok` job |
 | `push-edge.yml` | Push to `main`, workflow dispatch | Builds and pushes `edge` Docker image; runs integration test |
-| `release.yml` | Git tag `v*.*.*` | Builds versioned Docker image, updates `action.yml` digest, force-pushes tags |
+| `verify-action.yml` | PR to `main` (`pull_request_target`) | Checks that `runs` in `action.yml` is unchanged; in a release PR only `runs.image` may change, and it must be the attested image built for that branch. Runs from the base branch's definition, so it must never check out or execute anything from the PR |
+| `build-release.yml` | Push to `tagpr-from-*` | Builds, pushes and attests the Docker image, then pins its digest in `action.yml` |
+| `release.yml` | Git tag `v*.*.*` | `build` job (no credentials) builds the CLI archives; `release` job verifies the image attestation, tags the image, moves the major tag, attests the archives and creates the release |
 | `pinact.yml` | Release published, workflow dispatch | Pins action references in README.md to the latest version and pushes to `main` |
 | `sync-permissions.yml` | PR, push | Ensures `action.yml` permission inputs stay in sync |
 

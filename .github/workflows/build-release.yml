@@ -21,9 +21,10 @@ jobs:
       name: main
       deployment: false
     permissions:
-      contents: write
+      contents: read
       packages: write
       id-token: write
+      attestations: write
 
     steps:
       - uses: cicd-sensor/cicd-sensor-action@2bc31a18949a77cd5f5bd452f24f00fbb507cdf6 # v0.0.41
@@ -59,6 +60,16 @@ jobs:
 
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE_PATH:$TEMP_TAG")
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "image=$IMAGE_PATH" >> "$GITHUB_OUTPUT"
+          echo "sha256=${DIGEST##*@}" >> "$GITHUB_OUTPUT"
+
+      # Provenance for the image users will run. verify-action.yml and release.yml refuse an image that was not built
+      # here, on a tagpr-from-* branch.
+      - name: Attest Docker Image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.docker.outputs.image }}
+          subject-digest: ${{ steps.docker.outputs.sha256 }}
 
       - name: Update action.yml with image digest
         env:
@@ -86,8 +97,8 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          CURRENT_DIGEST=$(gh api "repos/$REPOSITORY/contents/action.yml?ref=$REF_NAME" --jq '.content' | base64 -d | grep -oP 'ghcr\.io/[^ "]+' | head -1)
-          if [ "$CURRENT_DIGEST" = "$DIGEST" ]; then
+          CURRENT_IMAGE=$(gh api "repos/$REPOSITORY/contents/action.yml?ref=$REF_NAME" --jq '.content' | base64 -d | yq '.runs.image')
+          if [ "$CURRENT_IMAGE" = "docker://$DIGEST" ]; then
             echo "action.yml already up to date, skipping commit"
             exit 0
           fi
