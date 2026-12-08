@@ -129,6 +129,12 @@ func (s *Signer) KeyVersionInfo() (version string, autoDetected bool) {
 	return s.resolution.Version, s.resolution.AutoDetected
 }
 
+// KeyVersionDetectionErr returns why auto-detection of the key version failed
+// and the "1" fallback was used, or nil if it was not attempted or succeeded.
+func (s *Signer) KeyVersionDetectionErr() error {
+	return s.resolution.DetectionErr
+}
+
 // newSigner creates a new Signer with the given KMS client (for testing)
 func newSigner(client KMSClient, projectID, location, keyRingID, keyID, version string) *Signer {
 	path := fmt.Sprintf("projects/%s/locations/%s/keyRings/%s/cryptoKeys/%s/cryptoKeyVersions/%s",

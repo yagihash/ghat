@@ -46,8 +46,8 @@ func realMain() int {
 		}
 	}(signer)
 	if version, autoDetected := signer.KeyVersionInfo(); autoDetected {
-		if version == "1" {
-			actions.LogNotice("failed to detect latest KMS key version; using version \"1\" as fallback")
+		if err := signer.KeyVersionDetectionErr(); err != nil {
+			actions.LogWarning(fmt.Sprintf("failed to detect latest KMS key version; using version %q as fallback: %s", version, err))
 		} else {
 			actions.LogNotice(fmt.Sprintf("auto-detected latest KMS key version: %s", version))
 		}
