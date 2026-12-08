@@ -5,6 +5,16 @@
   ],
   "packageRules": [
     {
+      "description": "action.yml のイメージ digest は release.yml が更新するので Renovate は触らない",
+      "matchPackageNames": [
+        "ghcr.io/yagihash/ghat"
+      ],
+      "matchManagers": [
+        "github-actions"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Group Google Cloud SDK updates together",
       "groupName": "Google Cloud SDK",
       "matchUpdateTypes": [
