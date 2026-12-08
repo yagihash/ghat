@@ -59,9 +59,11 @@ jobs:
           docker push "$IMAGE_PATH:$TEMP_TAG"
 
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE_PATH:$TEMP_TAG")
-          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
-          echo "image=$IMAGE_PATH" >> "$GITHUB_OUTPUT"
-          echo "sha256=${DIGEST##*@}" >> "$GITHUB_OUTPUT"
+          {
+            echo "digest=$DIGEST"
+            echo "image=$IMAGE_PATH"
+            echo "sha256=${DIGEST##*@}"
+          } >> "$GITHUB_OUTPUT"
 
       # Provenance for the image users will run. verify-action.yml and release.yml refuse an image that was not built
       # here, on a tagpr-from-* branch.
@@ -97,7 +99,8 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          CURRENT_IMAGE=$(gh api "repos/$REPOSITORY/contents/action.yml?ref=$REF_NAME" --jq '.content' | base64 -d | yq '.runs.image')
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPOSITORY/contents/action.yml?ref=$REF_NAME" > "$RUNNER_TEMP/current-action.yml"
+          CURRENT_IMAGE=$(yq '.runs.image' "$RUNNER_TEMP/current-action.yml")
           if [ "$CURRENT_IMAGE" = "docker://$DIGEST" ]; then
             echo "action.yml already up to date, skipping commit"
             exit 0
