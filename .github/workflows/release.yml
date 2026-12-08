@@ -141,7 +141,7 @@ jobs:
           sha256sum dist/*.tar.gz > dist/checksums.txt
 
       - name: Attest release artifacts
-        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
             dist/ghat_*_linux_amd64.tar.gz
