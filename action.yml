@@ -203,6 +203,6 @@ outputs:
 
 runs:
   using: "docker"
-  image: "docker://ghcr.io/yagihash/ghat@sha256:fa87f8eb5cc98d9a97e606fac89df31aa326b7423519bce950e788156df64129"
+  image: "docker://ghcr.io/yagihash/ghat@sha256:435f4dac093526149b1708cc7c7578af5e4e35cc3be4c6b104c0dd2b18468af1"
   entrypoint: "/ghat"
   post-entrypoint: "/post"
