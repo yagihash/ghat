@@ -35,7 +35,7 @@ func realMain() int {
 		return exitErr
 	}
 
-	signer, err := kms.NewSigner(ctx, args.ProjectID, args.Location, args.KeyRingID, args.KeyID, args.KeyVersion)
+	signer, err := kms.NewSigner(ctx, args.KMSProjectID, args.KMSLocation, args.KMSKeyringID, args.KMSKeyID, args.KMSKeyVersion)
 	if err != nil {
 		actions.LogError("failed to create signer: " + err.Error())
 		return exitErr

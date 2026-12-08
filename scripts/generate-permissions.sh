@@ -11,8 +11,7 @@ FIELDS=$(jq -r '
   .key as $key |
   ($key | if test("^[a-zA-Z0-9_-]+$") then . else error("unexpected permission key: " + .) end) as $safe |
   ($safe | split("_") | map((.[0:1] | ascii_upcase) + .[1:]) | join("")) as $field |
-  ($safe | ascii_upcase) as $env |
-  "\t" + $field + " string `envconfig:\"" + $env + "\" perm:\"" + $safe + "\"`"
+  "\t" + $field + " string `split_words:\"true\" perm:\"" + $safe + "\"`"
 ' "$INPUT_JSON")
 
 {
@@ -22,9 +21,10 @@ FIELDS=$(jq -r '
   echo "package input"
   echo ""
   echo "// Permissions holds the GitHub App permission_<resource> action inputs, one"
-  echo "// field per resource. envconfig binds each field directly from its own"
-  echo "// INPUT_PERMISSION_<RESOURCE> variable; the perm tag carries the resource's"
-  echo "// exact API key for Permissions.toMap()."
+  echo "// field per resource. envconfig binds each field from its own"
+  echo "// INPUT_PERMISSION_<RESOURCE> variable, derived from the field name"
+  echo "// (split_words); the perm tag carries the resource's exact API key for"
+  echo "// Permissions.toMap()."
   echo "type Permissions struct {"
   echo "$FIELDS"
   echo "}"

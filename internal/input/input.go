@@ -9,22 +9,31 @@ import (
 	"github.com/kelseyhightower/envconfig"
 )
 
+// Config is populated from the INPUT_<NAME> variables the runner sets for each
+// action input.
+//
+// Fields deliberately carry no `envconfig:"NAME"` tag: with one, envconfig
+// falls back to the unprefixed variable (e.g. BASE_URL) whenever INPUT_<NAME>
+// is unset, so an unrelated variable in the job's environment could redirect
+// the App JWT to another host. The variable name is derived from the field
+// name instead (split_words), which has no such fallback.
 type Config struct {
-	AppID            string            `envconfig:"APP_ID" required:"true"`
-	Owner            string            `envconfig:"OWNER"`
-	Repositories     Repositories      `envconfig:"REPOSITORIES"`
-	PermissionInputs Permissions       `envconfig:"PERMISSION"`
-	Permissions      map[string]string `ignored:"true"`
-	BaseURL          string            `envconfig:"BASE_URL" default:"https://api.github.com"`
+	AppID        string `split_words:"true" required:"true"`
+	Owner        string
+	Repositories Repositories
+	Permission   Permissions       `split_words:"true"`
+	Permissions  map[string]string `ignored:"true"`
+	BaseURL      string            `split_words:"true" default:"https://api.github.com"`
 
-	ProjectID string `envconfig:"KMS_PROJECT_ID" required:"true"`
-	KeyRingID string `envconfig:"KMS_KEYRING_ID" required:"true"`
-	KeyID     string `envconfig:"KMS_KEY_ID" required:"true"`
-	// KeyVersion defaults to "" to signal automatic detection of the latest enabled
-	// KMS key version. GitHub Actions passes an explicit empty string for optional
-	// inputs the user leaves unset, so the zero value carries the same semantic.
-	KeyVersion string `envconfig:"KMS_KEY_VERSION" default:""`
-	Location   string `envconfig:"KMS_LOCATION" required:"true"`
+	KMSProjectID string `split_words:"true" required:"true"`
+	KMSKeyringID string `split_words:"true" required:"true"`
+	KMSKeyID     string `split_words:"true" required:"true"`
+	// KMSKeyVersion defaults to "" to signal automatic detection of the latest
+	// enabled KMS key version. GitHub Actions passes an explicit empty string
+	// for optional inputs the user leaves unset, so the zero value carries the
+	// same semantic.
+	KMSKeyVersion string `split_words:"true" default:""`
+	KMSLocation   string `split_words:"true" required:"true"`
 }
 
 func Load() (*Config, error) {
@@ -35,6 +44,10 @@ func Load() (*Config, error) {
 
 	// The JWT and the issued token are sent in the Authorization header, so
 	// plaintext transport must never be allowed.
+	// GitHub Actions passes an empty string for an input the workflow omits.
+	if c.BaseURL == "" {
+		c.BaseURL = "https://api.github.com"
+	}
 	if !strings.HasPrefix(c.BaseURL, "https://") {
 		return nil, fmt.Errorf("base_url must start with https://: %s", c.BaseURL)
 	}
@@ -43,7 +56,7 @@ func Load() (*Config, error) {
 		c.Owner = os.Getenv("GITHUB_REPOSITORY_OWNER")
 	}
 
-	c.Permissions = c.PermissionInputs.toMap()
+	c.Permissions = c.Permission.toMap()
 
 	return &c, nil
 }

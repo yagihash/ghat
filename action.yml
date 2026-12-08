@@ -7,6 +7,9 @@ inputs:
   owner:
     description: "The owner of the GitHub App installation (defaults to current repository owner)"
     required: false
+  base_url:
+    description: "Base URL of the GitHub REST API. Must start with https://. Set this only for GitHub Enterprise Server (defaults to https://api.github.com)"
+    required: false
   kms_project_id:
     description: "Google Cloud Project ID"
     required: true

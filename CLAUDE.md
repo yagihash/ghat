@@ -201,6 +201,8 @@ Always define interface boundaries for any new external service integrations.
 
 All configuration is read from environment variables with the `INPUT_` prefix using [`kelseyhightower/envconfig`](https://github.com/kelseyhightower/envconfig).
 
+Only `INPUT_<NAME>` is read. `Config` fields carry no `envconfig:"NAME"` tag on purpose: with one, envconfig falls back to the unprefixed variable (e.g. `BASE_URL`) when `INPUT_<NAME>` is unset, so an unrelated variable in the job could redirect the App JWT. Names are derived from the field names with `split_words:"true"` instead (`KMSProjectID` → `INPUT_KMS_PROJECT_ID`).
+
 ### Required Inputs
 
 | Variable | Description |
@@ -217,8 +219,8 @@ All configuration is read from environment variables with the `INPUT_` prefix us
 |----------|---------|-------------|
 | `INPUT_OWNER` | `GITHUB_REPOSITORY_OWNER` | GitHub org/user for app installation |
 | `INPUT_REPOSITORIES` | (all) | Comma- or newline-separated repo list |
-| `INPUT_KMS_KEY_VERSION` | `"1"` | KMS key version |
-| `INPUT_BASE_URL` | `https://api.github.com` | GitHub API base URL (for GHES) |
+| `INPUT_KMS_KEY_VERSION` | (latest enabled) | KMS key version. Auto-detected when omitted; falls back to `"1"` with a warning if detection fails |
+| `INPUT_BASE_URL` | `https://api.github.com` | GitHub API base URL (for GHES). Must start with `https://` |
 | `INPUT_PERMISSION_*` | (unset) | Fine-grained permissions (60+ options) |
 
 ### GitHub Actions Runtime Variables
@@ -269,7 +271,7 @@ Run `scripts/update-permissions.sh` to regenerate the permissions section in `ac
 
 ### Adding a New Input
 
-1. Add the field to `input.Config` in `internal/input/input.go` with appropriate `envconfig` tags
+1. Add the field to `input.Config` in `internal/input/input.go`, named so that `split_words:"true"` yields the input name. Do not add an `envconfig:"NAME"` tag (see Configuration)
 2. Add a corresponding input definition to `action.yml`
 3. Write table-driven tests in `internal/input/input_test.go`
 
