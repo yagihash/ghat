@@ -66,9 +66,14 @@ func GetState(key string) (string, error) {
 	return value, nil
 }
 
+// LogGroup prints messages inside a collapsible group. The title is the data
+// of the ::group:: command, so it is escaped. The messages are plain log
+// lines: the runner does not decode them, so escaping would show up verbatim
+// (e.g. "%25" for "%"). Pass only values that cannot contain a line break or
+// start with "::" — today that is the workflow author's own inputs.
 func LogGroup(title string, messages ...string) {
 	w := logWriter()
-	fmt.Fprintln(w, "::group::"+title)
+	fmt.Fprintln(w, "::group::"+escapeData(title))
 	for _, v := range messages {
 		fmt.Fprintln(w, v)
 	}
@@ -98,15 +103,35 @@ func AddMask(value string) {
 func workflowCommand(command string, value string, params map[string]string) {
 	w := logWriter()
 	if len(params) == 0 {
-		fmt.Fprintf(w, "::%s::%s\n", command, value)
+		fmt.Fprintf(w, "::%s::%s\n", command, escapeData(value))
 	} else {
 		p := make([]string, 0, len(params))
 		for k, v := range params {
-			p = append(p, fmt.Sprintf("%s=%s", k, v))
+			p = append(p, fmt.Sprintf("%s=%s", k, escapeProperty(v)))
 		}
-		fmt.Fprintf(w, "::%s %s::%s\n", command, strings.Join(p, ","), value)
+		fmt.Fprintf(w, "::%s %s::%s\n", command, strings.Join(p, ","), escapeData(value))
 	}
 }
+
+// escapeData encodes the data part of a workflow command the way
+// actions/toolkit does. The runner decodes it again, so the value is shown as
+// written. Without it, a line break in the value (an API error body, for
+// example) ends the command, and the rest is parsed as a new one — such as
+// ::stop-commands::, which would switch off the ::add-mask:: that follows.
+func escapeData(s string) string {
+	return dataEscaper.Replace(s)
+}
+
+// escapeProperty encodes a workflow command property value, which must also
+// not contain the ":" and "," separators.
+func escapeProperty(s string) string {
+	return propertyEscaper.Replace(s)
+}
+
+var (
+	dataEscaper     = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	propertyEscaper = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
+)
 
 // isGitHubActions reports whether the process is running as a GitHub Actions
 // step. Workflow commands (::notice::, ::warning::, etc.) are only parsed by
