@@ -115,7 +115,7 @@ func TestBuild(t *testing.T) {
 			},
 		},
 		{
-			name:  "exp is +600s",
+			name:  "exp is +120s",
 			appID: "99",
 			signFn: func(ctx context.Context, data []byte) ([]byte, error) {
 				return fakeSig, nil
@@ -127,9 +127,9 @@ func TestBuild(t *testing.T) {
 				payloadBytes, _ := base64.RawURLEncoding.DecodeString(parts[1])
 				var payload map[string]any
 				_ = json.Unmarshal(payloadBytes, &payload)
-				wantExp := float64(fixedNow.Unix() + 600)
+				wantExp := float64(fixedNow.Unix() + 120)
 				if payload["exp"] != wantExp {
-					t.Errorf("exp = %v, want %v (fixedNow + 600s)", payload["exp"], wantExp)
+					t.Errorf("exp = %v, want %v (fixedNow + 120s)", payload["exp"], wantExp)
 				}
 			},
 		},

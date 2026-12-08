@@ -14,7 +14,7 @@ const (
 	IssuedAtSkew = -60 * time.Second
 	// Expiry is the duration for which the JWT is valid.
 	// GitHub Apps require JWTs to expire within 10 minutes.
-	Expiry = 600 * time.Second
+	Expiry = 120 * time.Second
 )
 
 // Signer signs arbitrary byte slices. internal/kms.Signer satisfies this interface.

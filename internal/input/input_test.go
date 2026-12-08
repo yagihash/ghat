@@ -1,7 +1,9 @@
 package input
 
 import (
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -89,8 +91,9 @@ func TestLoad_Permissions(t *testing.T) {
 }
 
 // TestLoad_AllPermissionFields verifies every generated Permissions field
-// (internal/input/permissions_gen.go) is bound by envconfig to the env var its
-// envconfig tag names, and surfaces in Config.Permissions under its perm tag's
+// (internal/input/permissions_gen.go) is bound by envconfig to
+// INPUT_PERMISSION_<RESOURCE> (the name the runner gives the matching action
+// input), and surfaces in Config.Permissions under its perm tag's
 // key. This guards against a mis-generated tag silently dropping a resource
 // from the token scope.
 func TestLoad_AllPermissionFields(t *testing.T) {
@@ -108,7 +111,7 @@ func TestLoad_AllPermissionFields(t *testing.T) {
 		if key == "" {
 			t.Fatalf("field %s has no perm tag", f.Name)
 		}
-		envName := "INPUT_PERMISSION_" + f.Tag.Get("envconfig")
+		envName := "INPUT_PERMISSION_" + strings.ToUpper(key)
 		t.Setenv(envName, "write")
 		want[key] = "write"
 	}
@@ -140,8 +143,8 @@ func TestLoad_DefaultKeyVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if i.KeyVersion != "" {
-		t.Errorf("KeyVersion should be empty string when not set (auto-detect): %s", i.KeyVersion)
+	if i.KMSKeyVersion != "" {
+		t.Errorf("KeyVersion should be empty string when not set (auto-detect): %s", i.KMSKeyVersion)
 	}
 }
 
@@ -169,8 +172,8 @@ func TestLoad_EmptyKeyVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if i.KeyVersion != "" {
-		t.Errorf("KeyVersion should remain empty string when INPUT_KMS_KEY_VERSION is empty string, got: %q", i.KeyVersion)
+	if i.KMSKeyVersion != "" {
+		t.Errorf("KeyVersion should remain empty string when INPUT_KMS_KEY_VERSION is empty string, got: %q", i.KMSKeyVersion)
 	}
 }
 
@@ -267,5 +270,80 @@ func TestRepositories_Decode(t *testing.T) {
 				t.Errorf("Decode() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestLoad_IgnoresUnprefixedEnv guards against envconfig's fallback to the
+// unprefixed variable name: only INPUT_<NAME> may configure the action.
+func TestLoad_IgnoresUnprefixedEnv(t *testing.T) {
+	setRequired := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("INPUT_APP_ID", "12345")
+		t.Setenv("INPUT_KMS_PROJECT_ID", "project-id")
+		t.Setenv("INPUT_KMS_KEYRING_ID", "keyring-id")
+		t.Setenv("INPUT_KMS_KEY_ID", "key-id")
+		t.Setenv("INPUT_KMS_LOCATION", "us-central1")
+	}
+
+	t.Run("optional inputs", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("BASE_URL", "https://attacker.example")
+		t.Setenv("OWNER", "someone-else")
+		t.Setenv("REPOSITORIES", "other")
+		t.Setenv("KMS_KEY_VERSION", "9")
+		t.Setenv("PERMISSION_CONTENTS", "write")
+		t.Setenv("CONTENTS", "write")
+		t.Setenv("GITHUB_REPOSITORY_OWNER", "runner-owner")
+
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.BaseURL != "https://api.github.com" {
+			t.Errorf("BaseURL = %q", c.BaseURL)
+		}
+		if c.Owner != "runner-owner" {
+			t.Errorf("Owner = %q", c.Owner)
+		}
+		if len(c.Repositories) != 0 {
+			t.Errorf("Repositories = %v", c.Repositories)
+		}
+		if c.KMSKeyVersion != "" {
+			t.Errorf("KMSKeyVersion = %q", c.KMSKeyVersion)
+		}
+		if c.Permissions != nil {
+			t.Errorf("Permissions = %v", c.Permissions)
+		}
+	})
+
+	t.Run("required inputs", func(t *testing.T) {
+		for _, name := range []string{"APP_ID", "KMS_PROJECT_ID", "KMS_KEYRING_ID", "KMS_KEY_ID", "KMS_LOCATION"} {
+			t.Run(name, func(t *testing.T) {
+				setRequired(t)
+				os.Unsetenv("INPUT_" + name)
+				t.Setenv(name, "from-unprefixed")
+
+				if _, err := Load(); err == nil {
+					t.Fatalf("Load succeeded with only the unprefixed %s set", name)
+				}
+			})
+		}
+	})
+}
+
+func TestLoad_EmptyBaseURL(t *testing.T) {
+	t.Setenv("INPUT_APP_ID", "12345")
+	t.Setenv("INPUT_KMS_PROJECT_ID", "project-id")
+	t.Setenv("INPUT_KMS_KEYRING_ID", "keyring-id")
+	t.Setenv("INPUT_KMS_KEY_ID", "key-id")
+	t.Setenv("INPUT_KMS_LOCATION", "us-central1")
+	t.Setenv("INPUT_BASE_URL", "")
+
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.BaseURL != "https://api.github.com" {
+		t.Errorf("BaseURL = %q", c.BaseURL)
 	}
 }

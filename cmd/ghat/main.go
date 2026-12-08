@@ -35,7 +35,7 @@ func realMain() int {
 		return exitErr
 	}
 
-	signer, err := kms.NewSigner(ctx, args.ProjectID, args.Location, args.KeyRingID, args.KeyID, args.KeyVersion)
+	signer, err := kms.NewSigner(ctx, args.KMSProjectID, args.KMSLocation, args.KMSKeyringID, args.KMSKeyID, args.KMSKeyVersion)
 	if err != nil {
 		actions.LogError("failed to create signer: " + err.Error())
 		return exitErr
@@ -46,8 +46,8 @@ func realMain() int {
 		}
 	}(signer)
 	if version, autoDetected := signer.KeyVersionInfo(); autoDetected {
-		if version == "1" {
-			actions.LogNotice("failed to detect latest KMS key version; using version \"1\" as fallback")
+		if err := signer.KeyVersionDetectionErr(); err != nil {
+			actions.LogWarning(fmt.Sprintf("failed to detect latest KMS key version; using version %q as fallback: %s", version, err))
 		} else {
 			actions.LogNotice(fmt.Sprintf("auto-detected latest KMS key version: %s", version))
 		}
@@ -61,7 +61,7 @@ func realMain() int {
 
 	c := client.New(args.BaseURL, signedJWT)
 
-	installation, err := c.GetInstallationByOwner(args.Owner)
+	installation, err := c.GetInstallationByOwner(ctx, args.Owner)
 	if err != nil {
 		actions.LogError("failed to get installation: " + err.Error())
 		return exitErr
@@ -89,7 +89,7 @@ func realMain() int {
 		)
 	}
 
-	accessToken, err := c.GetInstallationAccessToken(installation.ID, args.Permissions, args.Repositories)
+	accessToken, err := c.GetInstallationAccessToken(ctx, installation.ID, args.Permissions, args.Repositories)
 	if err != nil {
 		actions.LogError("failed to get access token: " + err.Error())
 		return exitErr
@@ -101,13 +101,13 @@ func realMain() int {
 		actions.LogNotice("Token hash: " + base64.StdEncoding.EncodeToString(hash[:]))
 
 		if err := actions.SetState("token", accessToken.Token); err != nil {
-			revokeOnFailure(args.BaseURL, accessToken.Token)
+			revokeOnFailure(ctx, args.BaseURL, accessToken.Token)
 			actions.LogError(err.Error())
 			return exitErr
 		}
 
 		if err := actions.SetOutput("token", accessToken.Token); err != nil {
-			revokeOnFailure(args.BaseURL, accessToken.Token)
+			revokeOnFailure(ctx, args.BaseURL, accessToken.Token)
 			actions.LogError(err.Error())
 			return exitErr
 		}
@@ -122,8 +122,8 @@ func realMain() int {
 // token when a subsequent step fails, so the token doesn't outlive the
 // workflow run just because the post step never learns about it (e.g. when
 // SetState itself failed).
-func revokeOnFailure(baseURL, token string) {
-	if err := client.New(baseURL, token).DeleteInstallationAccessToken(); err != nil {
+func revokeOnFailure(ctx context.Context, baseURL, token string) {
+	if err := client.New(baseURL, token).DeleteInstallationAccessToken(ctx); err != nil {
 		actions.LogWarning("failed to revoke token after setup failure: " + err.Error())
 	}
 }

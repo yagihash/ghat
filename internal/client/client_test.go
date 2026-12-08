@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -174,7 +175,7 @@ func TestGetInstallationByOwner(t *testing.T) {
 			}
 			c := newClientWithMock("https://api.github.com", "test-jwt", transport)
 
-			got, err := c.GetInstallationByOwner(tt.owner)
+			got, err := c.GetInstallationByOwner(context.Background(), tt.owner)
 
 			if tt.wantErr {
 				if err == nil {
@@ -293,7 +294,7 @@ func TestGetInstallationAccessToken(t *testing.T) {
 			}
 			c := newClientWithMock("https://api.github.com", "test-jwt", transport)
 
-			got, err := c.GetInstallationAccessToken(tt.installationID, tt.permissions, tt.repos)
+			got, err := c.GetInstallationAccessToken(context.Background(), tt.installationID, tt.permissions, tt.repos)
 
 			if tt.wantErr {
 				if err == nil {
@@ -375,7 +376,7 @@ func TestDeleteInstallationAccessToken(t *testing.T) {
 			}
 			c := newClientWithMock("https://api.github.com", "test-jwt", transport)
 
-			err := c.DeleteInstallationAccessToken()
+			err := c.DeleteInstallationAccessToken(context.Background())
 
 			if tt.wantErr {
 				if err == nil {
@@ -390,5 +391,66 @@ func TestDeleteInstallationAccessToken(t *testing.T) {
 				tt.checkReq(t, capturedReq)
 			}
 		})
+	}
+}
+
+func TestErrorBodyIsBounded(t *testing.T) {
+	huge := strings.Repeat("A", maxErrorBodyBytes*4)
+	c := newClientWithMock("https://api.github.com", "jwt", &mockTransport{
+		roundTripFunc: func(req *http.Request) (*http.Response, error) {
+			return newResponse(http.StatusInternalServerError, huge), nil
+		},
+	})
+
+	_, err := c.GetInstallationByOwner(context.Background(), "owner")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if len(err.Error()) > maxErrorBodyBytes+256 {
+		t.Errorf("installation error is %d bytes, want at most about %d", len(err.Error()), maxErrorBodyBytes)
+	}
+
+	_, err = c.GetInstallationAccessToken(context.Background(), 1, nil, nil)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if len(err.Error()) > maxErrorBodyBytes+256 {
+		t.Errorf("token error is %d bytes, want at most about %d", len(err.Error()), maxErrorBodyBytes)
+	}
+}
+
+func TestSuccessBodyIsBounded(t *testing.T) {
+	huge := `{"token":"` + strings.Repeat("A", maxResponseBytes*2) + `"}`
+	c := newClientWithMock("https://api.github.com", "jwt", &mockTransport{
+		roundTripFunc: func(req *http.Request) (*http.Response, error) {
+			return newResponse(http.StatusCreated, huge), nil
+		},
+	})
+
+	if _, err := c.GetInstallationAccessToken(context.Background(), 1, nil, nil); err == nil {
+		t.Error("expected a decode error for a response over the size limit")
+	}
+}
+
+func TestRequestsCarryContext(t *testing.T) {
+	type ctxKey struct{}
+	ctx := context.WithValue(context.Background(), ctxKey{}, "marker")
+
+	var seen int
+	c := newClientWithMock("https://api.github.com", "jwt", &mockTransport{
+		roundTripFunc: func(req *http.Request) (*http.Response, error) {
+			if req.Context().Value(ctxKey{}) == "marker" {
+				seen++
+			}
+			return newResponse(http.StatusTeapot, ""), nil
+		},
+	})
+
+	_, _ = c.GetInstallationByOwner(ctx, "owner")
+	_, _ = c.GetInstallationAccessToken(ctx, 1, nil, nil)
+	_ = c.DeleteInstallationAccessToken(ctx)
+
+	if seen != 3 {
+		t.Errorf("%d of 3 requests carried the caller's context", seen)
 	}
 }

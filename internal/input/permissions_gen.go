@@ -4,65 +4,66 @@
 package input
 
 // Permissions holds the GitHub App permission_<resource> action inputs, one
-// field per resource. envconfig binds each field directly from its own
-// INPUT_PERMISSION_<RESOURCE> variable; the perm tag carries the resource's
-// exact API key for Permissions.toMap().
+// field per resource. envconfig binds each field from its own
+// INPUT_PERMISSION_<RESOURCE> variable, derived from the field name
+// (split_words); the perm tag carries the resource's exact API key for
+// Permissions.toMap().
 type Permissions struct {
-	Actions                                    string `envconfig:"ACTIONS" perm:"actions"`
-	Administration                             string `envconfig:"ADMINISTRATION" perm:"administration"`
-	ArtifactMetadata                           string `envconfig:"ARTIFACT_METADATA" perm:"artifact_metadata"`
-	Attestations                               string `envconfig:"ATTESTATIONS" perm:"attestations"`
-	Checks                                     string `envconfig:"CHECKS" perm:"checks"`
-	CodeQuality                                string `envconfig:"CODE_QUALITY" perm:"code_quality"`
-	Codespaces                                 string `envconfig:"CODESPACES" perm:"codespaces"`
-	Contents                                   string `envconfig:"CONTENTS" perm:"contents"`
-	DependabotSecrets                          string `envconfig:"DEPENDABOT_SECRETS" perm:"dependabot_secrets"`
-	Deployments                                string `envconfig:"DEPLOYMENTS" perm:"deployments"`
-	Discussions                                string `envconfig:"DISCUSSIONS" perm:"discussions"`
-	Environments                               string `envconfig:"ENVIRONMENTS" perm:"environments"`
-	Issues                                     string `envconfig:"ISSUES" perm:"issues"`
-	MergeQueues                                string `envconfig:"MERGE_QUEUES" perm:"merge_queues"`
-	Metadata                                   string `envconfig:"METADATA" perm:"metadata"`
-	Packages                                   string `envconfig:"PACKAGES" perm:"packages"`
-	Pages                                      string `envconfig:"PAGES" perm:"pages"`
-	PullRequests                               string `envconfig:"PULL_REQUESTS" perm:"pull_requests"`
-	RepositoryCustomProperties                 string `envconfig:"REPOSITORY_CUSTOM_PROPERTIES" perm:"repository_custom_properties"`
-	RepositoryHooks                            string `envconfig:"REPOSITORY_HOOKS" perm:"repository_hooks"`
-	RepositoryProjects                         string `envconfig:"REPOSITORY_PROJECTS" perm:"repository_projects"`
-	SecretScanningAlerts                       string `envconfig:"SECRET_SCANNING_ALERTS" perm:"secret_scanning_alerts"`
-	Secrets                                    string `envconfig:"SECRETS" perm:"secrets"`
-	SecurityEvents                             string `envconfig:"SECURITY_EVENTS" perm:"security_events"`
-	SingleFile                                 string `envconfig:"SINGLE_FILE" perm:"single_file"`
-	Statuses                                   string `envconfig:"STATUSES" perm:"statuses"`
-	VulnerabilityAlerts                        string `envconfig:"VULNERABILITY_ALERTS" perm:"vulnerability_alerts"`
-	Workflows                                  string `envconfig:"WORKFLOWS" perm:"workflows"`
-	CustomPropertiesForOrganizations           string `envconfig:"CUSTOM_PROPERTIES_FOR_ORGANIZATIONS" perm:"custom_properties_for_organizations"`
-	Members                                    string `envconfig:"MEMBERS" perm:"members"`
-	OrganizationAdministration                 string `envconfig:"ORGANIZATION_ADMINISTRATION" perm:"organization_administration"`
-	OrganizationCustomRoles                    string `envconfig:"ORGANIZATION_CUSTOM_ROLES" perm:"organization_custom_roles"`
-	OrganizationCustomOrgRoles                 string `envconfig:"ORGANIZATION_CUSTOM_ORG_ROLES" perm:"organization_custom_org_roles"`
-	OrganizationCustomProperties               string `envconfig:"ORGANIZATION_CUSTOM_PROPERTIES" perm:"organization_custom_properties"`
-	OrganizationCopilotSeatManagement          string `envconfig:"ORGANIZATION_COPILOT_SEAT_MANAGEMENT" perm:"organization_copilot_seat_management"`
-	OrganizationCopilotAgentSettings           string `envconfig:"ORGANIZATION_COPILOT_AGENT_SETTINGS" perm:"organization_copilot_agent_settings"`
-	OrganizationCopilotRequests                string `envconfig:"ORGANIZATION_COPILOT_REQUESTS" perm:"organization_copilot_requests"`
-	OrganizationExternalPropertiesForRepos     string `envconfig:"ORGANIZATION_EXTERNAL_PROPERTIES_FOR_REPOS" perm:"organization_external_properties_for_repos"`
-	OrganizationAnnouncementBanners            string `envconfig:"ORGANIZATION_ANNOUNCEMENT_BANNERS" perm:"organization_announcement_banners"`
-	OrganizationEvents                         string `envconfig:"ORGANIZATION_EVENTS" perm:"organization_events"`
-	OrganizationHooks                          string `envconfig:"ORGANIZATION_HOOKS" perm:"organization_hooks"`
-	OrganizationPersonalAccessTokens           string `envconfig:"ORGANIZATION_PERSONAL_ACCESS_TOKENS" perm:"organization_personal_access_tokens"`
-	OrganizationPersonalAccessTokenRequests    string `envconfig:"ORGANIZATION_PERSONAL_ACCESS_TOKEN_REQUESTS" perm:"organization_personal_access_token_requests"`
-	OrganizationPlan                           string `envconfig:"ORGANIZATION_PLAN" perm:"organization_plan"`
-	OrganizationProjects                       string `envconfig:"ORGANIZATION_PROJECTS" perm:"organization_projects"`
-	OrganizationPackages                       string `envconfig:"ORGANIZATION_PACKAGES" perm:"organization_packages"`
-	OrganizationSecrets                        string `envconfig:"ORGANIZATION_SECRETS" perm:"organization_secrets"`
-	OrganizationSelfHostedRunners              string `envconfig:"ORGANIZATION_SELF_HOSTED_RUNNERS" perm:"organization_self_hosted_runners"`
-	OrganizationUserBlocking                   string `envconfig:"ORGANIZATION_USER_BLOCKING" perm:"organization_user_blocking"`
-	EmailAddresses                             string `envconfig:"EMAIL_ADDRESSES" perm:"email_addresses"`
-	Followers                                  string `envconfig:"FOLLOWERS" perm:"followers"`
-	GitSshKeys                                 string `envconfig:"GIT_SSH_KEYS" perm:"git_ssh_keys"`
-	GpgKeys                                    string `envconfig:"GPG_KEYS" perm:"gpg_keys"`
-	InteractionLimits                          string `envconfig:"INTERACTION_LIMITS" perm:"interaction_limits"`
-	Profile                                    string `envconfig:"PROFILE" perm:"profile"`
-	Starring                                   string `envconfig:"STARRING" perm:"starring"`
-	EnterpriseCustomPropertiesForOrganizations string `envconfig:"ENTERPRISE_CUSTOM_PROPERTIES_FOR_ORGANIZATIONS" perm:"enterprise_custom_properties_for_organizations"`
+	Actions                                    string `split_words:"true" perm:"actions"`
+	Administration                             string `split_words:"true" perm:"administration"`
+	ArtifactMetadata                           string `split_words:"true" perm:"artifact_metadata"`
+	Attestations                               string `split_words:"true" perm:"attestations"`
+	Checks                                     string `split_words:"true" perm:"checks"`
+	CodeQuality                                string `split_words:"true" perm:"code_quality"`
+	Codespaces                                 string `split_words:"true" perm:"codespaces"`
+	Contents                                   string `split_words:"true" perm:"contents"`
+	DependabotSecrets                          string `split_words:"true" perm:"dependabot_secrets"`
+	Deployments                                string `split_words:"true" perm:"deployments"`
+	Discussions                                string `split_words:"true" perm:"discussions"`
+	Environments                               string `split_words:"true" perm:"environments"`
+	Issues                                     string `split_words:"true" perm:"issues"`
+	MergeQueues                                string `split_words:"true" perm:"merge_queues"`
+	Metadata                                   string `split_words:"true" perm:"metadata"`
+	Packages                                   string `split_words:"true" perm:"packages"`
+	Pages                                      string `split_words:"true" perm:"pages"`
+	PullRequests                               string `split_words:"true" perm:"pull_requests"`
+	RepositoryCustomProperties                 string `split_words:"true" perm:"repository_custom_properties"`
+	RepositoryHooks                            string `split_words:"true" perm:"repository_hooks"`
+	RepositoryProjects                         string `split_words:"true" perm:"repository_projects"`
+	SecretScanningAlerts                       string `split_words:"true" perm:"secret_scanning_alerts"`
+	Secrets                                    string `split_words:"true" perm:"secrets"`
+	SecurityEvents                             string `split_words:"true" perm:"security_events"`
+	SingleFile                                 string `split_words:"true" perm:"single_file"`
+	Statuses                                   string `split_words:"true" perm:"statuses"`
+	VulnerabilityAlerts                        string `split_words:"true" perm:"vulnerability_alerts"`
+	Workflows                                  string `split_words:"true" perm:"workflows"`
+	CustomPropertiesForOrganizations           string `split_words:"true" perm:"custom_properties_for_organizations"`
+	Members                                    string `split_words:"true" perm:"members"`
+	OrganizationAdministration                 string `split_words:"true" perm:"organization_administration"`
+	OrganizationCustomRoles                    string `split_words:"true" perm:"organization_custom_roles"`
+	OrganizationCustomOrgRoles                 string `split_words:"true" perm:"organization_custom_org_roles"`
+	OrganizationCustomProperties               string `split_words:"true" perm:"organization_custom_properties"`
+	OrganizationCopilotSeatManagement          string `split_words:"true" perm:"organization_copilot_seat_management"`
+	OrganizationCopilotAgentSettings           string `split_words:"true" perm:"organization_copilot_agent_settings"`
+	OrganizationCopilotRequests                string `split_words:"true" perm:"organization_copilot_requests"`
+	OrganizationExternalPropertiesForRepos     string `split_words:"true" perm:"organization_external_properties_for_repos"`
+	OrganizationAnnouncementBanners            string `split_words:"true" perm:"organization_announcement_banners"`
+	OrganizationEvents                         string `split_words:"true" perm:"organization_events"`
+	OrganizationHooks                          string `split_words:"true" perm:"organization_hooks"`
+	OrganizationPersonalAccessTokens           string `split_words:"true" perm:"organization_personal_access_tokens"`
+	OrganizationPersonalAccessTokenRequests    string `split_words:"true" perm:"organization_personal_access_token_requests"`
+	OrganizationPlan                           string `split_words:"true" perm:"organization_plan"`
+	OrganizationProjects                       string `split_words:"true" perm:"organization_projects"`
+	OrganizationPackages                       string `split_words:"true" perm:"organization_packages"`
+	OrganizationSecrets                        string `split_words:"true" perm:"organization_secrets"`
+	OrganizationSelfHostedRunners              string `split_words:"true" perm:"organization_self_hosted_runners"`
+	OrganizationUserBlocking                   string `split_words:"true" perm:"organization_user_blocking"`
+	EmailAddresses                             string `split_words:"true" perm:"email_addresses"`
+	Followers                                  string `split_words:"true" perm:"followers"`
+	GitSshKeys                                 string `split_words:"true" perm:"git_ssh_keys"`
+	GpgKeys                                    string `split_words:"true" perm:"gpg_keys"`
+	InteractionLimits                          string `split_words:"true" perm:"interaction_limits"`
+	Profile                                    string `split_words:"true" perm:"profile"`
+	Starring                                   string `split_words:"true" perm:"starring"`
+	EnterpriseCustomPropertiesForOrganizations string `split_words:"true" perm:"enterprise_custom_properties_for_organizations"`
 }

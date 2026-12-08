@@ -340,3 +340,49 @@ func TestLogGroup_NonActionsWritesToStderr(t *testing.T) {
 		t.Errorf("stderr = %q, want %q", stderr, want)
 	}
 }
+
+func TestWorkflowCommand_EscapesData(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+
+	tests := []struct {
+		name string
+		fn   func()
+		want string
+	}{
+		{
+			name: "line breaks cannot start a new command",
+			fn:   func() { LogError("failed: 404\n::stop-commands::x\r\n::add-mask::y") },
+			want: "::error::failed: 404%0A::stop-commands::x%0D%0A::add-mask::y\n",
+		},
+		{
+			name: "percent is encoded first so the runner decodes it back",
+			fn:   func() { LogWarning("100% %0A") },
+			want: "::warning::100%25 %250A\n",
+		},
+		{
+			name: "add-mask",
+			fn:   func() { AddMask("a\nb") },
+			want: "::add-mask::a%0Ab\n",
+		},
+		{
+			name: "properties also encode the separators",
+			fn: func() {
+				workflowCommand("error", "msg", map[string]string{"file": "a:b,c\nd%"})
+			},
+			want: "::error file=a%3Ab%2Cc%0Ad%25::msg\n",
+		},
+		{
+			name: "group title is escaped, group lines are not",
+			fn:   func() { LogGroup("title\n::endgroup::", "contents:read", "100%") },
+			want: "::group::title%0A::endgroup::\ncontents:read\n100%\n::endgroup::\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if out := captureStdout(t, tt.fn); out != tt.want {
+				t.Errorf("output = %q, want %q", out, tt.want)
+			}
+		})
+	}
+}
