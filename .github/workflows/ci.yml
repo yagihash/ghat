@@ -102,6 +102,12 @@ jobs:
           CGO_ENABLED=0 GOOS=linux go build -ldflags="-s" -trimpath -o /dev/null ./cmd/ghat
           CGO_ENABLED=0 GOOS=linux go build -ldflags="-s" -trimpath -o /dev/null ./cmd/post
 
+      # The image is otherwise only built on the release branch, where a broken Dockerfile (a mistyped base image
+      # digest, for example) blocks the release instead of the pull request that introduced it.
+      - name: docker build
+        run: |
+          docker build -t ghat:ci .
+
   verify:
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
     runs-on: ubuntu-latest
