@@ -36,9 +36,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.token.outputs.token }}
 
-      # リリース PR を立てた・更新したら、yagihash にレビューをリクエストする。
-      #   - すでにレビュー待ち（requested_reviewers に居る）なら、何もしない。
-      #   - レビュー済み（レビュー待ちから外れている）なら、再度リクエストする。
+      # After tagpr creates or updates the release pull request, request a review from yagihash.
+      #   - If the review is already requested (yagihash is in requested_reviewers), do nothing.
+      #   - If the review is done (no longer pending), request it again.
       - name: Request review from yagihash
         if: steps.tagpr.outputs.pull_request != ''
         env:
