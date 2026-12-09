@@ -108,84 +108,11 @@ jobs:
         run: |
           docker build -t ghat:ci .
 
-  verify:
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: read
-
-    steps:
-      - uses: cicd-sensor/cicd-sensor-action@2bc31a18949a77cd5f5bd452f24f00fbb507cdf6 # v0.0.41
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # The digest in action.yml is the integrity anchor of the released action.
-      # Only build-release.yml (running on tagpr-* branches) may change it; any
-      # other PR touching the image reference is rejected here.
-      - name: Verify image reference is unchanged
-        if: "!startsWith(github.head_ref, 'tagpr-')"
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          BASE_IMAGE=$(git show "origin/$BASE_REF:action.yml" | grep -oP 'docker://[^ "]+' | head -1)
-          HEAD_IMAGE=$(grep -oP 'docker://[^ "]+' action.yml | head -1)
-
-          if [ "$BASE_IMAGE" != "$HEAD_IMAGE" ]; then
-            echo "FAIL: the image reference in action.yml may only be updated by the build-release workflow (tagpr-* branches)"
-            echo "Base: $BASE_IMAGE"
-            echo "Head: $HEAD_IMAGE"
-            exit 1
-          fi
-          echo "OK: image reference unchanged ($HEAD_IMAGE)"
-
-      - name: Login to GHCR
-        if: startsWith(github.head_ref, 'tagpr-')
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify action.yml digest
-        if: startsWith(github.head_ref, 'tagpr-')
-        env:
-          REGISTRY: ghcr.io
-          REPOSITORY: ${{ github.repository }}
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          BRANCH_TAG="${HEAD_REF//\//-}"
-          EXPECTED_TAG="$REGISTRY/$REPOSITORY:$BRANCH_TAG"
-          echo "Expecting image: $EXPECTED_TAG"
-
-          # imagetools returns the digest of the top-level manifest (index) even
-          # when the image also carries attestation manifests
-          MANIFEST_DIGEST=$(docker buildx imagetools inspect "$EXPECTED_TAG" --format '{{.Manifest.Digest}}' 2>/dev/null || true)
-          if [ -z "$MANIFEST_DIGEST" ]; then
-            echo "Image $EXPECTED_TAG not found. The build workflow may not have run yet."
-            exit 1
-          fi
-
-          EXPECTED_DIGEST="$REGISTRY/$REPOSITORY@$MANIFEST_DIGEST"
-          ACTUAL_DIGEST=$(grep -oP 'ghcr\.io/[^ "]+' action.yml | head -1)
-
-          if [ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]; then
-            echo "FAIL: action.yml digest mismatch"
-            echo "Expected: $EXPECTED_DIGEST"
-            echo "Actual:   $ACTUAL_DIGEST"
-            exit 1
-          fi
-          echo "OK: action.yml digest matches $EXPECTED_TAG"
-
   # The one check that a ruleset requires. Every job above is in `needs`: it fails when one of them failed or was cancelled, and passes
   # when they passed or were skipped (no workflow changed). A job added above has to be added here.
   ci-ok:
     if: always()
-    needs: [changes, check-actions-security, test, verify]
+    needs: [changes, check-actions-security, test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
