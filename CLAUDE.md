@@ -241,7 +241,7 @@ All workflows live in `.github/workflows/`.
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ci.yml` | PR, push to `main` | Runs `check-actions-security` (ghalint + jactionlint) / `test` (`go test -v -cover -race ./...`) / `verify` (action.yml image digest), aggregated by the `ci-ok` job |
+| `ci.yml` | PR, push to `main` | Runs `check-actions-security` (ghalint + jactionlint) / `test` (`go test -v -cover -race ./...`), aggregated by the `ci-ok` job |
 | `push-edge.yml` | Push to `main`, workflow dispatch | Builds and pushes `edge` Docker image; runs integration test |
 | `verify-action.yml` | PR to `main` (`pull_request_target`) | Checks that `runs` in `action.yml` is unchanged; in a release PR only `runs.image` may change, and it must be the attested image built for that branch. Runs from the base branch's definition, so it must never check out or execute anything from the PR |
 | `build-release.yml` | Push to `tagpr-from-*` | Builds, pushes and attests the Docker image, then pins its digest in `action.yml` |

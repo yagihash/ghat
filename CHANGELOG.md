@@ -8,13 +8,6 @@
 - chore(deps): update github actions by @renovate[bot] in https://github.com/yagihash/ghat/pull/211
 - chore(deps): update dependencies listed on the Dependency Dashboard by @yagihash in https://github.com/yagihash/ghat/pull/210
 
-## [v2.5.2](https://github.com/yagihash/ghat/compare/v2.5.1...v2.5.2) - 2026-12-08
-
-### Dependencies
-- chore(deps): replace actions/attest-build-provenance with actions/attest by @yagihash in https://github.com/yagihash/ghat/pull/205
-- chore(deps): update golang docker tag to v1.27.4 by @renovate[bot] in https://github.com/yagihash/ghat/pull/208
-- chore(deps): update github actions by @renovate[bot] in https://github.com/yagihash/ghat/pull/211
-
 ## [v2.5.1](https://github.com/yagihash/ghat/compare/v2.5.0...v2.5.1) - 2026-11-16
 
 ## [v2.5.0](https://github.com/yagihash/ghat/compare/v2.4.0...v2.5.0) - 2026-10-29
