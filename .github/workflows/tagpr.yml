@@ -31,6 +31,25 @@ jobs:
           scope: ${{ github.repository }}
           policy: writer
 
-      - uses: Songmu/tagpr@047aec4b6c0ce166f52958b5a97f5a3d927fd65b # v1.22.0
+      - id: tagpr
+        uses: Songmu/tagpr@047aec4b6c0ce166f52958b5a97f5a3d927fd65b # v1.22.0
         env:
           GITHUB_TOKEN: ${{ steps.token.outputs.token }}
+
+      # リリース PR を立てた・更新したら、yagihash にレビューをリクエストする。
+      #   - すでにレビュー待ち（requested_reviewers に居る）なら、何もしない。
+      #   - レビュー済み（レビュー待ちから外れている）なら、再度リクエストする。
+      - name: Request review from yagihash
+        if: steps.tagpr.outputs.pull_request != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_JSON: ${{ steps.tagpr.outputs.pull_request }}
+        run: |
+          number=$(jq -r '.number // empty' <<< "$PR_JSON")
+          [ -n "$number" ] || exit 0
+          if gh api "repos/${GH_REPO}/pulls/${number}/requested_reviewers" --jq '.users[].login' | grep -qx 'yagihash'; then
+            echo "Review is already requested from yagihash on #${number}"
+            exit 0
+          fi
+          gh api -X POST "repos/${GH_REPO}/pulls/${number}/requested_reviewers" -f 'reviewers[]=yagihash'
