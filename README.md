@@ -43,7 +43,7 @@ jobs:
 
       - name: Run yagihash/ghat
         id: token
-        uses: yagihash/ghat@f464f80d2bf777453311c3a444c758eb8b74d9e1 # v2.5.2
+        uses: yagihash/ghat@a4c2097f9f095c49d60797ed7dbb9981ee9b0d06 # v2.5.3
         with:
           app_id: your-github-app-id
           kms_key_id: your-kms-key-id
