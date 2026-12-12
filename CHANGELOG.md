@@ -1,5 +1,10 @@
 # Changelog
 
+## [v2.5.4](https://github.com/yagihash/ghat/compare/v2.5.3...v2.5.4) - 2026-12-12
+
+### Other changes
+- ci: list uncategorized changes under Other changes by @yagihash in https://github.com/yagihash/ghat/pull/222
+
 ## [v2.5.3](https://github.com/yagihash/ghat/compare/v2.5.2...v2.5.3) - 2026-12-11
 
 ## [v2.5.2](https://github.com/yagihash/ghat/compare/v2.5.1...v2.5.2) - 2026-12-09
