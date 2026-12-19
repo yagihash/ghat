@@ -1,5 +1,15 @@
 # Changelog
 
+## [v2.5.4](https://github.com/yagihash/ghat/compare/v2.5.3...v2.5.4) - 2026-12-19
+
+### Dependencies
+- chore(deps): update dependency go to v1.27.5 by @renovate[bot] in https://github.com/yagihash/ghat/pull/225
+- fix(deps): update module google.golang.org/api to v0.318.0 by @renovate[bot] in https://github.com/yagihash/ghat/pull/227
+- chore(deps): update yagihash/actions action to v0.4.0 by @renovate[bot] in https://github.com/yagihash/ghat/pull/228
+### Other changes
+- ci: list uncategorized changes under Other changes by @yagihash in https://github.com/yagihash/ghat/pull/222
+- ci: move check-actions-security to v0.4.0 (arbitre) by @yagihash in https://github.com/yagihash/ghat/pull/224
+
 ## [v2.5.3](https://github.com/yagihash/ghat/compare/v2.5.2...v2.5.3) - 2026-12-11
 
 ## [v2.5.2](https://github.com/yagihash/ghat/compare/v2.5.1...v2.5.2) - 2026-12-09
