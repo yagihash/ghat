@@ -36,14 +36,14 @@ jobs:
         with:
           token: ${{ github.token }}
           filters: |
-            # ghalint / jactionlint の検査対象（と、その設定）だけを見る。.github/ 配下でも CODEOWNERS や release.yml などでは走らせない。
+            # ghalint / arbitre の検査対象（と、その設定）だけを見る。.github/ 配下でも CODEOWNERS や release.yml などでは走らせない。
             workflows:
               - '.github/workflows/**'
               - '**/action.yml'
               - '**/action.yaml'
-              - '.github/jactionlint.yaml'
-              - '.github/jactionlint.yml'
-              - '.github/jactionlint-baseline.json'
+              - '.github/arbitre.yaml'
+              - '.github/arbitre.yml'
+              - '.github/arbitre-baseline.json'
               - '.ghalint.yaml'
               - '.ghalint.yml'
               - 'ghalint.yaml'
@@ -73,7 +73,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: yagihash/actions/check-actions-security@9523f466327c0906d3401ad46cb5c20ff6d75ab6 # v0.3.0
+      - uses: yagihash/actions/check-actions-security@7af1ae39acf668cef89d822e34d72fa184db3344 # v0.4.0
 
   test:
     needs: changes
