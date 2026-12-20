@@ -13,50 +13,6 @@
         "github-actions"
       ],
       "enabled": false
-    },
-    {
-      "description": "Group Google Cloud SDK updates together",
-      "groupName": "Google Cloud SDK",
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "matchPackageNames": [
-        "cloud.google.com/go{/,}**"
-      ]
-    },
-    {
-      "description": "Group OpenTelemetry updates together",
-      "groupName": "OpenTelemetry",
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "matchPackageNames": [
-        "go.opentelemetry.io{/,}**"
-      ]
-    },
-    {
-      "description": "Group golang.org/x/* updates together",
-      "groupName": "golang.org/x packages",
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "matchPackageNames": [
-        "golang.org/x{/,}**"
-      ]
-    },
-    {
-      "description": "Group googleapis updates together",
-      "groupName": "googleapis packages",
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "matchPackageNames": [
-        "google.golang.org{/,}**"
-      ]
     }
   ]
 }
