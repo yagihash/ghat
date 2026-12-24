@@ -111,9 +111,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The image in action.yml becomes the release. Before giving it the version tags, make sure it is the one
-      # build-release.yml built on a tagpr-from-* branch, which only the release bots can push to (ruleset "tagpr
-      # branch"). An image pushed to the registry any other way has no such attestation.
+      # The image in action.yml becomes the release. Before giving it the version tags, make sure that
+      #   - build-release.yml built it on a tagpr-from-* branch, which only the release bots can push to (ruleset "tagpr
+      #     branch"). An image pushed to the registry any other way has no such attestation;
+      #   - the commit it was built from is this commit, but for the image in action.yml. verify-action.yml checks the
+      #     same for the head of the release pull request; what is tagged is the merge of that head into main, which
+      #     has more in it when main had moved on by then. Such a release would name an image that lacks those changes.
       - name: Verify Docker Image provenance
         id: image
         env:
@@ -122,16 +125,51 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           IMAGE=$(yq '.runs.image' action.yml)
-          REF="${IMAGE#docker://}"
-
-          if [[ ! "$REF" =~ ^"$REGISTRY/$REPOSITORY"@sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::runs.image is not a digest reference to $REGISTRY/$REPOSITORY: $IMAGE"
+          if [[ ! "$IMAGE" =~ ^docker://"$REGISTRY/$REPOSITORY"@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::runs.image is not a docker:// reference to $REGISTRY/$REPOSITORY by digest: $IMAGE"
             exit 1
           fi
+          REF="${IMAGE#docker://}"
 
           gh attestation verify "oci://$REF" \
             --repo "$REPOSITORY" \
-            --cert-identity-regex "^https://github\.com/$REPOSITORY/\.github/workflows/build-release\.yml@refs/heads/tagpr-from-v[0-9]+\.[0-9]+\.[0-9]+\$"
+            --cert-identity-regex "^https://github\.com/$REPOSITORY/\.github/workflows/build-release\.yml@refs/heads/tagpr-from-v[0-9]+\.[0-9]+\.[0-9]+\$" \
+            --format json > "$RUNNER_TEMP/attestations.json"
+
+          # The commits the image was built from, as the certificates of the verified attestations name them.
+          SOURCES=$(jq -r '[.[].verificationResult.signature.certificate.sourceRepositoryDigest] | unique | .[]' "$RUNNER_TEMP/attestations.json")
+          if [[ ! "$SOURCES" =~ ^[0-9a-f]{40}($'\n'[0-9a-f]{40})*$ ]]; then
+            echo "::error::the attestation of $REF does not name the commit it was built from"
+            exit 1
+          fi
+
+          # The entries of the root tree carry the hash of everything below them, so comparing them compares the whole
+          # tree. Of action.yml only the kind of entry is compared here, its content below.
+          root_tree() {
+            gh api "repos/$REPOSITORY/git/trees/$1" \
+              --jq 'if .truncated then error("the tree is truncated") else [.tree[] | {path, mode, type, sha: (if .path == "action.yml" then null else .sha end)}] | sort_by(.path) end'
+          }
+          TAGGED_SHA=$(git rev-parse 'HEAD^{commit}')
+          TAGGED_TREE=$(root_tree "$TAGGED_SHA")
+
+          BUILT_FROM=""
+          for SOURCE_SHA in $SOURCES; do
+            SOURCE_TREE=$(root_tree "$SOURCE_SHA")
+            gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPOSITORY/contents/action.yml?ref=$SOURCE_SHA" > "$RUNNER_TEMP/source.yml"
+
+            # action.yml may differ in the line of the image only.
+            if [ "$SOURCE_TREE" = "$TAGGED_TREE" ] && cmp -s <(grep -v 'docker://' "$RUNNER_TEMP/source.yml") <(grep -v 'docker://' action.yml); then
+              BUILT_FROM="$SOURCE_SHA"
+              break
+            fi
+            echo "The image was built from $SOURCE_SHA, which differs from $TAGGED_SHA in more than the image in action.yml"
+          done
+
+          if [ -z "$BUILT_FROM" ]; then
+            echo "::error::the image in action.yml was not built from the tagged commit: the release pull request was merged after main had moved on, or its last commit was not the one build-release.yml adds"
+            exit 1
+          fi
+          echo "OK: the image was built from $BUILT_FROM, which is $TAGGED_SHA but for the image in action.yml"
 
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
 

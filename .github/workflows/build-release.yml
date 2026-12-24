@@ -14,6 +14,9 @@ concurrency:
 
 jobs:
   build:
+    # The last step pushes a commit, which starts this workflow again: that run is skipped by the message of the
+    # commit. A forced push is always built, because tagpr carries the pin commits of the branch it replaces over to
+    # the new one, where they name an image of other commits.
     if: "github.event.forced || !startsWith(github.event.head_commit.message, 'chore: pin Docker image digest')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -59,7 +62,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # Provenance for the image users will run. verify-action.yml and release.yml refuse an image that was not built
-      # here, on a tagpr-from-* branch.
+      # here, on a tagpr-from-* branch, from the commit they are looking at: the attestation names the commit that was
+      # checked out above.
       - name: Attest Docker Image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -70,7 +74,12 @@ jobs:
         env:
           DIGEST: ${{ steps.docker.outputs.digest }}
         run: |
-          sed -i "s|image: \"docker://.*\"|image: \"docker://$DIGEST\"|g" action.yml
+          sed -i "s|image: \"docker://.*\"|image: \"docker://$DIGEST\"|" action.yml
+
+          if [ "$(yq '.runs.image' action.yml)" != "docker://$DIGEST" ] || [ "$(grep -c 'docker://' action.yml)" != "1" ]; then
+            echo "::error::failed to write the image digest to runs.image of action.yml"
+            exit 1
+          fi
 
       # The job gets its Google Cloud credentials only here, after the image is built, pushed and attested. The step
       # writes a credentials file to the workspace, which is the build context of the image.
@@ -80,6 +89,8 @@ jobs:
           workload_identity_provider: ${{ secrets.WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.SERVICE_ACCOUNT }}
 
+      # action.yml in the workspace names the new image by now, so this step runs it: an image that cannot issue a
+      # token is not pinned.
       - name: Create GitHub App Token
         id: token
         uses: ./
@@ -93,25 +104,60 @@ jobs:
           repositories: ghat
           permission_contents: write
 
+      # The commit is made on the commit that was built ($GITHUB_SHA), with only action.yml changed, and the branch is
+      # only moved forward to it. If the branch has moved in the meantime (tagpr pushed it again), the update is refused
+      # and nothing is pinned: the image must not be named by a commit it was not built from. The run of the newer push
+      # builds and pins its own image.
+      #
+      # verify-action.yml and release.yml rely on this shape: the head of a release pull request is the commit that was
+      # built, plus the image digest in action.yml.
       - name: Commit and push
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
-          DIGEST: ${{ steps.docker.outputs.digest }}
           REF_NAME: ${{ github.ref_name }}
           REPOSITORY: ${{ github.repository }}
+        # With pipefail: a failure on the left of a pipe below must stop the step.
+        shell: bash
         run: |
-          gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPOSITORY/contents/action.yml?ref=$REF_NAME" > "$RUNNER_TEMP/current-action.yml"
-          CURRENT_IMAGE=$(yq '.runs.image' "$RUNNER_TEMP/current-action.yml")
-          if [ "$CURRENT_IMAGE" = "docker://$DIGEST" ]; then
-            echo "action.yml already up to date, skipping commit"
-            exit 0
-          fi
+          CONTENT=$(base64 -w0 action.yml)
+          BLOB_SHA=$(gh api "repos/$REPOSITORY/git/blobs" \
+            --raw-field encoding=base64 \
+            --raw-field content="$CONTENT" \
+            --jq '.sha')
 
-          FILE_CONTENT=$(base64 -w 0 action.yml)
-          FILE_SHA=$(gh api "repos/$REPOSITORY/contents/action.yml?ref=$REF_NAME" --jq '.sha')
-          gh api "repos/$REPOSITORY/contents/action.yml" \
-            --method PUT \
-            -f message="chore: pin Docker image digest" \
-            -f content="$FILE_CONTENT" \
-            -f sha="$FILE_SHA" \
-            -f branch="$REF_NAME"
+          BASE_TREE=$(gh api "repos/$REPOSITORY/git/commits/$GITHUB_SHA" --jq '.tree.sha')
+
+          TREE_SHA=$(jq -n \
+            --arg base_tree "$BASE_TREE" \
+            --arg sha "$BLOB_SHA" \
+            '{base_tree: $base_tree, tree: [{path: "action.yml", mode: "100644", type: "blob", sha: $sha}]}' | \
+            gh api "repos/$REPOSITORY/git/trees" --input - --jq '.sha')
+
+          # The message is what the condition of this job looks for.
+          COMMIT_SHA=$(jq -n \
+            --arg tree "$TREE_SHA" \
+            --arg parent "$GITHUB_SHA" \
+            '{message: "chore: pin Docker image digest", tree: $tree, parents: [$parent]}' | \
+            gh api "repos/$REPOSITORY/git/commits" --input - --jq '.sha')
+
+          # Not forced: GitHub refuses the update unless the branch still points to an ancestor of the new commit,
+          # which here is $GITHUB_SHA alone. What happened is read from the branch afterwards.
+          gh api "repos/$REPOSITORY/git/refs/heads/$REF_NAME" \
+            --method PATCH \
+            --raw-field sha="$COMMIT_SHA" \
+            --field force=false \
+            --silent || true
+
+          TIP=$(gh api "repos/$REPOSITORY/git/ref/heads/$REF_NAME" --jq '.object.sha')
+          case "$TIP" in
+            "$COMMIT_SHA")
+              echo "Pinned the image in $COMMIT_SHA"
+              ;;
+            "$GITHUB_SHA")
+              echo "::error::failed to move $REF_NAME to $COMMIT_SHA, the commit that pins the image"
+              exit 1
+              ;;
+            *)
+              echo "::notice::$REF_NAME moved from $GITHUB_SHA to $TIP while this image was built, so the image is not pinned. If the branch got new commits, the run of that push builds and pins their image."
+              ;;
+          esac
