@@ -49,7 +49,7 @@ func SetState(key, value string) error {
 		return fmt.Errorf("SetState does not support new-line characters in the value")
 	}
 
-	if err := writeKeyValue(stateFilePath, strings.ToUpper(key), value); err != nil {
+	if err := writeKeyValue(stateFilePath, stateKey(key), value); err != nil {
 		return fmt.Errorf("failed to write state: %w", err)
 	}
 
@@ -57,7 +57,7 @@ func SetState(key, value string) error {
 }
 
 func GetState(key string) (string, error) {
-	formatted := "STATE_" + normalizeToEnvKey(key)
+	formatted := "STATE_" + stateKey(key)
 	value := os.Getenv(formatted)
 	if value == "" {
 		return "", fmt.Errorf("state %s is not found", formatted)
@@ -78,6 +78,13 @@ func LogGroup(title string, messages ...string) {
 		fmt.Fprintln(w, v)
 	}
 	fmt.Fprintln(w, "::endgroup::")
+}
+
+// LogInfo prints a plain log line, which leaves no annotation on the run.
+// Like the lines of LogGroup it is not escaped, so pass only text that cannot
+// contain a line break or start a workflow command.
+func LogInfo(message string) {
+	fmt.Fprintln(logWriter(), message)
 }
 
 func LogDebug(value string) {
@@ -133,24 +140,38 @@ var (
 	propertyEscaper = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
 )
 
-// isGitHubActions reports whether the process is running as a GitHub Actions
-// step. Workflow commands (::notice::, ::warning::, etc.) are only parsed by
-// the runner when written to stdout, so that stream is reserved for them
-// there; outside Actions (plain CLI usage) nothing parses these lines and
-// stdout is reserved for the actual command output (e.g. the issued token),
-// so logs go to stderr instead.
-func isGitHubActions() bool {
+// IsGitHubActions reports whether the process runs inside a GitHub Actions
+// job, as the action itself or as a command of a `run` step.
+func IsGitHubActions() bool {
 	return os.Getenv("GITHUB_ACTIONS") == "true"
 }
 
+// stderrOnly is set by LogToStderr.
+var stderrOnly bool
+
+// LogToStderr makes every later log line go to standard error, also inside
+// GitHub Actions. The CLI turns it on when standard output has to carry the
+// token and nothing else.
+func LogToStderr(on bool) {
+	stderrOnly = on
+}
+
+// logWriter picks the stream for log lines and workflow commands
+// (::notice::, ::warning::, ...). Inside GitHub Actions it is standard output,
+// where actions/toolkit writes them too. Outside (plain CLI usage) nothing
+// parses these lines, and standard output is reserved for the output of the
+// command (the issued token), so they go to standard error.
 func logWriter() io.Writer {
-	if isGitHubActions() {
+	if IsGitHubActions() && !stderrOnly {
 		return os.Stdout
 	}
 	return os.Stderr
 }
 
-func normalizeToEnvKey(key string) string {
+// stateKey is the name a state is saved and read back under. The runner gives
+// a saved state to the post step as the variable STATE_<name>, with the name
+// exactly as it was saved, so both sides have to agree on one form.
+func stateKey(key string) string {
 	return strings.ToUpper(strings.ReplaceAll(key, "-", "_"))
 }
 

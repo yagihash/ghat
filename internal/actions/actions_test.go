@@ -39,18 +39,13 @@ func TestSetOutput(t *testing.T) {
 	if perm := info.Mode().Perm(); perm != 0600 {
 		t.Fatalf("unexpected file permission: %o", perm)
 	}
-
-	_ = os.Unsetenv(EnvGitHubOutput)
 }
 
 func TestSetOutput_NewlineInValue(t *testing.T) {
 	tempDir := t.TempDir()
 	path := filepath.Join(tempDir, "/github_output")
 
-	if err := os.Setenv(EnvGitHubOutput, path); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = os.Unsetenv(EnvGitHubOutput) }()
+	t.Setenv(EnvGitHubOutput, path)
 
 	err := SetOutput("key", "line1\nline2")
 	if err == nil {
@@ -170,8 +165,8 @@ func TestSetState_KeyNormalization(t *testing.T) {
 		key     string
 		wantKey string
 	}{
-		{"my-key", "MY-KEY"},
-		{"MY-KEY", "MY-KEY"},
+		{"my-key", "MY_KEY"},
+		{"MY-KEY", "MY_KEY"},
 		{"token", "TOKEN"},
 	}
 
@@ -192,6 +187,40 @@ func TestSetState_KeyNormalization(t *testing.T) {
 			want := fmt.Sprintf("%s=value\n", tt.wantKey)
 			if string(content) != want {
 				t.Errorf("content = %q, want %q", string(content), want)
+			}
+		})
+	}
+}
+
+// TestState_RoundTrip checks that a state can be read back under the key it was
+// saved with. The runner gives the post step each saved state as the variable
+// STATE_<name>, with the name exactly as the main step wrote it.
+func TestState_RoundTrip(t *testing.T) {
+	for _, key := range []string{"token", "my-key", "My_Key"} {
+		t.Run(key, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "github_state")
+			t.Setenv(EnvGitHubState, path)
+
+			if err := SetState(key, "value"); err != nil {
+				t.Fatal(err)
+			}
+
+			content, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, value, ok := strings.Cut(strings.TrimSuffix(string(content), "\n"), "=")
+			if !ok {
+				t.Fatalf("unexpected state file content: %q", content)
+			}
+			t.Setenv("STATE_"+saved, value)
+
+			got, err := GetState(key)
+			if err != nil {
+				t.Fatalf("GetState(%q) after SetState(%q): %v", key, key, err)
+			}
+			if got != "value" {
+				t.Errorf("GetState(%q) = %q, want %q", key, got, "value")
 			}
 		})
 	}
@@ -328,6 +357,49 @@ func TestLogNotice_NonActionsWritesToStderr(t *testing.T) {
 	})
 	if stdout != "" {
 		t.Errorf("stdout = %q, want empty (should not mix with command output)", stdout)
+	}
+}
+
+func TestLogInfo(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+	out := captureStdout(t, func() { LogInfo("plain message") })
+	if want := "plain message\n"; out != want {
+		t.Errorf("output = %q, want %q", out, want)
+	}
+}
+
+// TestLogToStderr checks that, once it is on, nothing is logged to standard
+// output even inside GitHub Actions: the CLI prints the token there.
+func TestLogToStderr(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+	LogToStderr(true)
+	t.Cleanup(func() { LogToStderr(false) })
+
+	logAll := func() {
+		LogInfo("info")
+		LogDebug("debug")
+		LogNotice("notice")
+		LogWarning("warning")
+		LogError("error")
+		AddMask("mask")
+		LogGroup("group", "line")
+	}
+
+	var stderr string
+	stdout := captureStdout(t, func() {
+		stderr = captureStderr(t, logAll)
+	})
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	want := "info\n::debug::debug\n::notice::notice\n::warning::warning\n::error::error\n::add-mask::mask\n::group::group\nline\n::endgroup::\n"
+	if stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+
+	LogToStderr(false)
+	if out := captureStdout(t, func() { LogNotice("back") }); out != "::notice::back\n" {
+		t.Errorf("after LogToStderr(false), stdout = %q", out)
 	}
 }
 
