@@ -36,14 +36,14 @@ jobs:
       id-token: write
 
     steps:
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: your-workload-identity-provider-resource-name
           service_account: your-service-account
 
       - name: Run yagihash/ghat
         id: token
-        uses: yagihash/ghat@a4c2097f9f095c49d60797ed7dbb9981ee9b0d06 # v2.5.3
+        uses: yagihash/ghat@1cfdc11441fec89b8ca0d399c48ddf8d64358ca7 # v2.6.0
         with:
           app_id: your-github-app-id
           kms_key_id: your-kms-key-id
