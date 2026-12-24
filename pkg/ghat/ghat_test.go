@@ -242,31 +242,92 @@ func TestApp_RevokeGitHubAppToken(t *testing.T) {
 	}
 }
 
-func TestApp_RejectsPlaintextBaseURL(t *testing.T) {
+// TestApp_RejectsUnsafeBaseURL checks that nothing is signed and nothing is
+// sent for a base URL that is plaintext, or that does not plainly name where
+// the requests go.
+func TestApp_RejectsUnsafeBaseURL(t *testing.T) {
 	var requests int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
 	}))
 	defer srv.Close()
 
-	signed := false
-	signer := &mockSigner{signFn: func(ctx context.Context, data []byte) ([]byte, error) {
-		signed = true
-		return fakeSig, nil
-	}}
-	app := newApp("12345", signer, srv.URL) // http://
+	tests := []struct {
+		name    string
+		baseURL string
+	}{
+		{name: "plain http", baseURL: srv.URL},
+		{name: "no scheme", baseURL: strings.TrimPrefix(srv.URL, "http://")},
+		{name: "credentials", baseURL: "https://user:hunter2@" + strings.TrimPrefix(srv.URL, "http://")},
+		{name: "query", baseURL: "https://" + strings.TrimPrefix(srv.URL, "http://") + "?x=1"},
+		{name: "no host", baseURL: "https://"},
+	}
 
-	if _, err := app.CreateGitHubAppToken(context.Background(), "owner", nil, nil); err == nil {
-		t.Error("CreateGitHubAppToken: expected error for an http:// base URL")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requests = 0
+			signed := false
+			signer := &mockSigner{signFn: func(ctx context.Context, data []byte) ([]byte, error) {
+				signed = true
+				return fakeSig, nil
+			}}
+			app := newApp("12345", signer, tt.baseURL)
+
+			_, err := app.CreateGitHubAppToken(context.Background(), "owner", nil, nil)
+			if err == nil {
+				t.Error("CreateGitHubAppToken: expected an error")
+			} else if strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("CreateGitHubAppToken: the error quotes the URL: %v", err)
+			}
+			if err := app.RevokeGitHubAppToken(context.Background(), "ghs_token"); err == nil {
+				t.Error("RevokeGitHubAppToken: expected an error")
+			}
+			if signed {
+				t.Error("JWT was signed although the base URL was rejected")
+			}
+			if requests != 0 {
+				t.Errorf("%d requests were sent to the plaintext server", requests)
+			}
+		})
 	}
-	if err := app.RevokeGitHubAppToken(context.Background(), "ghs_token"); err == nil {
-		t.Error("RevokeGitHubAppToken: expected error for an http:// base URL")
+}
+
+// TestApp_BaseURLWithTrailingSlash checks that a base URL written with a
+// trailing slash, as GitHub Enterprise Server URLs often are, reaches the same
+// paths.
+func TestApp_BaseURLWithTrailingSlash(t *testing.T) {
+	var paths []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch r.Method {
+		case http.MethodGet:
+			jsonResponse(w, http.StatusOK, `{"id": 42}`)
+		case http.MethodPost:
+			jsonResponse(w, http.StatusCreated, `{"token": "ghs_testtoken"}`)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	app := newApp("12345", successfulSigner(), srv.URL+"/api/v3/")
+	app.httpClient = srv.Client()
+
+	token, err := app.CreateGitHubAppToken(context.Background(), "myorg", nil, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if signed {
-		t.Error("JWT was signed although the base URL was rejected")
+	if err := app.RevokeGitHubAppToken(context.Background(), token); err != nil {
+		t.Fatal(err)
 	}
-	if requests != 0 {
-		t.Errorf("%d requests were sent to the plaintext server", requests)
+
+	want := []string{
+		"GET /api/v3/users/myorg/installation",
+		"POST /api/v3/app/installations/42/access_tokens",
+		"DELETE /api/v3/installation/token",
+	}
+	if strings.Join(paths, "\n") != strings.Join(want, "\n") {
+		t.Errorf("requests = %q, want %q", paths, want)
 	}
 }
 
