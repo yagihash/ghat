@@ -70,7 +70,9 @@ jobs:
           go install github.com/google/go-licenses@v1.6.0
           go-licenses save ./cmd/ghat --save_path=dist/licenses
           tar -czf dist/licenses.tar.gz -C dist licenses
-          sha256sum dist/*.tar.gz > dist/checksums.txt
+
+          # File names without the directory, so that `sha256sum -c checksums.txt` works next to the downloaded files.
+          (cd dist && sha256sum -- *.tar.gz > checksums.txt)
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
