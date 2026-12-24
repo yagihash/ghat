@@ -50,6 +50,10 @@ jobs:
           kms_keyring_id: your-kms-keyring-id
           kms_location: your-kms-location e.g. asia-northeast1
           kms_project_id: your-google-cloud-project-id
+          # Narrow the token to what the job needs. Without these, it gets every repository and every permission
+          # of the installation.
+          repositories: your-repository
+          permission_contents: read
 
       - name: Use token
         env:
@@ -57,6 +61,27 @@ jobs:
         run: |
           gh auth status
 ```
+
+The token is revoked when the job ends. If that fails, the job does not fail: a warning is logged, and the token expires an hour after it was issued.
+
+## Inputs
+
+| Input | Required | Description |
+|-------|----------|-------------|
+| `app_id` | yes | ID of the GitHub App |
+| `kms_project_id` | yes | Google Cloud project of the key |
+| `kms_location` | yes | Location of the key ring, e.g. `asia-northeast1` |
+| `kms_keyring_id` | yes | Key ring of the key |
+| `kms_key_id` | yes | Key that holds the private key of the GitHub App |
+| `kms_key_version` | no | Version of the key. Default: the latest enabled version, which needs `roles/cloudkms.viewer` (see below). Without that permission, version `1` is used and a warning is logged |
+| `owner` | no | Account the GitHub App is installed on. Default: the owner of the repository the workflow runs in |
+| `repositories` | no | Names of the repositories the token can access, separated by commas or newlines. Default: every repository of the installation |
+| `permission_<resource>` | no | Level of one permission of the token, e.g. `permission_contents: read`. Default: every permission of the installation. [action.yml](action.yml) lists the resources and their levels |
+| `base_url` | no | Base URL of the GitHub REST API, for GitHub Enterprise Server. It must start with `https://`. Default: `https://api.github.com` |
+
+The only output is `token`.
+
+The names are written with underscores: `permission_contents`, not `permission-contents`. An input that the action does not know stops it with an error. If it went on without that input, the token would have every permission, or every repository, where the workflow asked for less.
 
 ## How to set up KMS
 ### Create GitHub App
@@ -69,7 +94,7 @@ Example terraform codes.
 resource "google_kms_key_ring" "github_app" {
   name     = "github-app-keyring"
   project  = "your-project-id"
-  location = "your-preffered-region"
+  location = "your-preferred-region"
 }
 
 resource "google_kms_crypto_key" "github_app_signing_key" {
@@ -149,15 +174,38 @@ xattr -d com.apple.quarantine ./ghat
 
 ```bash
 go install github.com/yagihash/ghat/v2/cmd/ghat@latest
+```
 
+### Usage
+
+The command reads the inputs of the action from `INPUT_<NAME>` environment variables, and prints the token to standard output. Its log goes to standard error.
+
+```bash
 INPUT_KMS_PROJECT_ID=YOUR_GOOGLE_CLOUD_PROJECT_ID \
 INPUT_KMS_KEYRING_ID=YOUR_KMS_KEYRING_ID \
 INPUT_KMS_KEY_ID=YOUR_KMS_KEY_ID \
 INPUT_KMS_LOCATION=YOUR_KMS_REGION \
-INPUT_OWNER=YOUR_GITHUB_USER_OR_ORG_NAME \ 
-INPUT_APP_ID=YOUR_GITHUB_APP_ID \ 
+INPUT_OWNER=YOUR_GITHUB_USER_OR_ORG_NAME \
+INPUT_APP_ID=YOUR_GITHUB_APP_ID \
 ghat
 
 # with env vars
 GH_TOKEN=$(ghat) gh auth status
+```
+
+Nothing revokes a token that the command issued: it stays valid for an hour.
+
+#### In a workflow
+
+Inside GitHub Actions the command does by default what the action does: it masks the token and sets it as the `token` output of the step, and what it prints is meant for the runner. To get the token alone on standard output there, pass `-stdout`. The command does not mask the token then, so mask it before anything else:
+
+```yaml
+      - name: Use the command in a step
+        env:
+          INPUT_APP_ID: your-github-app-id
+          # ... the other inputs
+        run: |
+          token=$(ghat -stdout)
+          echo "::add-mask::$token"
+          GH_TOKEN="$token" gh auth status
 ```
