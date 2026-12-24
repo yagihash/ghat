@@ -11,7 +11,13 @@ import (
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/api/iterator"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+// fallbackKeyVersion is used when the caller may not list the versions of the
+// key, so that the latest enabled one cannot be detected.
+const fallbackKeyVersion = "1"
 
 // KMSClient defines the interface for KMS operations
 type KMSClient interface {
@@ -90,33 +96,49 @@ type ResolveResult struct {
 	DetectionErr error  // non-nil when auto-detection failed and "1" was used as fallback
 }
 
-// resolveVersion returns version if non-empty. Otherwise it attempts to detect
-// the latest enabled key version via the KMS API. If detection fails (e.g. the SA
-// lacks cloudkms.cryptoKeyVersions.list), it falls back to "1".
-func resolveVersion(ctx context.Context, client KMSClient, projectID, location, keyRingID, keyID, version string) ResolveResult {
+// resolveVersion returns version if non-empty. Otherwise it detects the latest
+// enabled key version via the KMS API.
+//
+// Only one failure of the detection falls back to "1": the caller may not list
+// the versions of the key (the SA lacks cloudkms.cryptoKeyVersions.list). That
+// is a supported setup, with the key's first version in use. Every other
+// failure (the key does not exist, it has no enabled version, the API cannot
+// be reached) is returned: signing with a guessed version would hide the real
+// problem, or use a version nobody chose.
+func resolveVersion(ctx context.Context, client KMSClient, projectID, location, keyRingID, keyID, version string) (ResolveResult, error) {
 	if version != "" {
-		return ResolveResult{Version: version}
+		return ResolveResult{Version: version}, nil
 	}
 	parent := fmt.Sprintf("projects/%s/locations/%s/keyRings/%s/cryptoKeys/%s",
 		projectID, location, keyRingID, keyID)
 	resolved, err := client.LatestEnabledKeyVersion(ctx, parent)
-	if err != nil {
-		return ResolveResult{Version: "1", AutoDetected: true, DetectionErr: err}
+	switch {
+	case err == nil:
+		return ResolveResult{Version: resolved, AutoDetected: true}, nil
+	case status.Code(err) == codes.PermissionDenied:
+		return ResolveResult{Version: fallbackKeyVersion, AutoDetected: true, DetectionErr: err}, nil
+	default:
+		return ResolveResult{}, fmt.Errorf("failed to detect the latest enabled key version: %w", err)
 	}
-	return ResolveResult{Version: resolved, AutoDetected: true}
 }
 
 // NewSigner creates a new Signer with a KMS client.
 // If version is empty, the latest enabled key version is detected automatically.
-// Falls back to version "1" when the SA lacks the required list permission.
-// The resolution outcome is available via Signer.Resolution.
+// Falls back to version "1" when the SA lacks the required list permission; any
+// other failure of the detection is returned as an error.
+// The resolution outcome is available via Signer.KeyVersionInfo and
+// Signer.KeyVersionDetectionErr.
 func NewSigner(ctx context.Context, projectID, location, keyRingID, keyID, version string) (*Signer, error) {
 	client, err := NewKMSClient(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	result := resolveVersion(ctx, client, projectID, location, keyRingID, keyID, version)
+	result, err := resolveVersion(ctx, client, projectID, location, keyRingID, keyID, version)
+	if err != nil {
+		_ = client.Close()
+		return nil, err
+	}
 	s := newSigner(client, projectID, location, keyRingID, keyID, result.Version)
 	s.resolution = result
 	return s, nil

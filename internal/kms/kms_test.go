@@ -4,17 +4,21 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"testing"
 
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"github.com/googleapis/gax-go/v2"
+	"github.com/googleapis/gax-go/v2/apierror"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // mockKMSClient is a mock implementation of KMSClient for testing
 type mockKMSClient struct {
-	asymmetricSignFunc         func(ctx context.Context, req *kmspb.AsymmetricSignRequest, opts ...gax.CallOption) (*kmspb.AsymmetricSignResponse, error)
+	asymmetricSignFunc          func(ctx context.Context, req *kmspb.AsymmetricSignRequest, opts ...gax.CallOption) (*kmspb.AsymmetricSignResponse, error)
 	latestEnabledKeyVersionFunc func(ctx context.Context, parent string) (string, error)
-	closeFunc                  func() error
+	closeFunc                   func() error
 }
 
 func (m *mockKMSClient) AsymmetricSign(ctx context.Context, req *kmspb.AsymmetricSignRequest, opts ...gax.CallOption) (*kmspb.AsymmetricSignResponse, error) {
@@ -89,6 +93,8 @@ func TestNewSigner(t *testing.T) {
 }
 
 func TestResolveVersion(t *testing.T) {
+	permissionDenied := status.Error(codes.PermissionDenied, "Permission 'cloudkms.cryptoKeyVersions.list' denied")
+
 	tests := []struct {
 		name                    string
 		version                 string
@@ -96,6 +102,7 @@ func TestResolveVersion(t *testing.T) {
 		wantVersion             string
 		wantAutoDetected        bool
 		wantDetectionErr        bool
+		wantErr                 bool
 	}{
 		{
 			name:             "explicit version is returned as-is",
@@ -115,23 +122,87 @@ func TestResolveVersion(t *testing.T) {
 			wantDetectionErr: false,
 		},
 		{
-			name:    "empty version falls back to 1 when detection fails",
+			name:    "empty version falls back to 1 when listing the versions is not permitted",
 			version: "",
 			latestEnabledKeyVersion: func(ctx context.Context, parent string) (string, error) {
-				return "", errors.New("permission denied")
+				return "", permissionDenied
 			},
 			wantVersion:      "1",
 			wantAutoDetected: true,
 			wantDetectionErr: true,
 		},
+		{
+			// The real client wraps the error of the API (kmsClientWrapper.LatestEnabledKeyVersion).
+			name:    "a wrapped permission error falls back as well",
+			version: "",
+			latestEnabledKeyVersion: func(ctx context.Context, parent string) (string, error) {
+				return "", fmt.Errorf("failed to list crypto key versions: %w", permissionDenied)
+			},
+			wantVersion:      "1",
+			wantAutoDetected: true,
+			wantDetectionErr: true,
+		},
+		{
+			// The KMS client returns its errors as *apierror.APIError.
+			name:    "the API client's own error type is recognized",
+			version: "",
+			latestEnabledKeyVersion: func(ctx context.Context, parent string) (string, error) {
+				apiErr, ok := apierror.FromError(permissionDenied)
+				if !ok {
+					return "", errors.New("the test could not build an APIError")
+				}
+				return "", fmt.Errorf("failed to list crypto key versions: %w", apiErr)
+			},
+			wantVersion:      "1",
+			wantAutoDetected: true,
+			wantDetectionErr: true,
+		},
+		{
+			name:    "a key that does not exist is an error, not version 1",
+			version: "",
+			latestEnabledKeyVersion: func(ctx context.Context, parent string) (string, error) {
+				return "", fmt.Errorf("failed to list crypto key versions: %w", status.Error(codes.NotFound, "CryptoKey not found"))
+			},
+			wantErr: true,
+		},
+		{
+			name:    "a key with no enabled version is an error, not version 1",
+			version: "",
+			latestEnabledKeyVersion: func(ctx context.Context, parent string) (string, error) {
+				return "", errors.New("no enabled key versions found")
+			},
+			wantErr: true,
+		},
+		{
+			name:    "an unreachable API is an error, not version 1",
+			version: "",
+			latestEnabledKeyVersion: func(ctx context.Context, parent string) (string, error) {
+				return "", status.Error(codes.Unavailable, "connection refused")
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mockClient := &mockKMSClient{
-				latestEnabledKeyVersionFunc: tt.latestEnabledKeyVersion,
+			var gotParent string
+			mockClient := &mockKMSClient{}
+			if tt.latestEnabledKeyVersion != nil {
+				mockClient.latestEnabledKeyVersionFunc = func(ctx context.Context, parent string) (string, error) {
+					gotParent = parent
+					return tt.latestEnabledKeyVersion(ctx, parent)
+				}
 			}
-			got := resolveVersion(context.Background(), mockClient, "proj", "loc", "ring", "key", tt.version)
+			got, err := resolveVersion(context.Background(), mockClient, "proj", "loc", "ring", "key", tt.version)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("resolveVersion() = %+v, want an error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("resolveVersion() error = %v", err)
+			}
 			if got.Version != tt.wantVersion {
 				t.Errorf("ResolveResult.Version = %q, want %q", got.Version, tt.wantVersion)
 			}
@@ -140,6 +211,11 @@ func TestResolveVersion(t *testing.T) {
 			}
 			if (got.DetectionErr != nil) != tt.wantDetectionErr {
 				t.Errorf("ResolveResult.DetectionErr = %v, wantErr = %v", got.DetectionErr, tt.wantDetectionErr)
+			}
+			if tt.latestEnabledKeyVersion != nil {
+				if want := "projects/proj/locations/loc/keyRings/ring/cryptoKeys/key"; gotParent != want {
+					t.Errorf("versions were listed for %q, want %q", gotParent, want)
+				}
 			}
 		})
 	}
