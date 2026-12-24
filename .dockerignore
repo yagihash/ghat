@@ -1,0 +1,8 @@
+# The image is built from the Go sources alone. Everything else stays out of the build context: .git, and whatever a
+# workflow has written to the workspace (google-github-actions/auth puts its credentials file there).
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!pkg/

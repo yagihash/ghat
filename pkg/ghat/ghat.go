@@ -18,7 +18,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/yagihash/ghat/v2/internal/client"
@@ -45,7 +44,7 @@ type App struct {
 // baseURL is the GitHub API base URL; pass "" to use "https://api.github.com".
 func New(appID string, signer *Signer, baseURL string) *App {
 	if baseURL == "" {
-		baseURL = "https://api.github.com"
+		baseURL = client.DefaultBaseURL
 	}
 	return &App{
 		appID:   appID,
@@ -57,7 +56,7 @@ func New(appID string, signer *Signer, baseURL string) *App {
 // newApp is the internal constructor used by tests to inject a mock signer.
 func newApp(appID string, signer signerIface, baseURL string) *App {
 	if baseURL == "" {
-		baseURL = "https://api.github.com"
+		baseURL = client.DefaultBaseURL
 	}
 	return &App{
 		appID:   appID,
@@ -113,10 +112,11 @@ func (a *App) RevokeGitHubAppToken(ctx context.Context, token string) error {
 }
 
 // checkBaseURL rejects a base URL that would send the App JWT or the issued
-// token over plaintext. New has no error return, so this runs on each call.
+// token over plaintext, or to a place the URL does not plainly name. New has
+// no error return, so this runs on each call, before anything is signed.
 func (a *App) checkBaseURL() error {
-	if !strings.HasPrefix(a.baseURL, "https://") {
-		return fmt.Errorf("ghat: base URL must start with https://: %s", a.baseURL)
+	if err := client.CheckBaseURL(a.baseURL); err != nil {
+		return fmt.Errorf("ghat: %w", err)
 	}
 	return nil
 }

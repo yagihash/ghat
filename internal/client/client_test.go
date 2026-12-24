@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -452,5 +454,211 @@ func TestRequestsCarryContext(t *testing.T) {
 
 	if seen != 3 {
 		t.Errorf("%d of 3 requests carried the caller's context", seen)
+	}
+}
+
+func TestCheckBaseURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		baseURL string
+		wantErr bool
+	}{
+		{name: "github.com API", baseURL: "https://api.github.com"},
+		{name: "GHES API", baseURL: "https://ghes.example.com/api/v3"},
+		{name: "trailing slash", baseURL: "https://ghes.example.com/api/v3/"},
+		{name: "port", baseURL: "https://ghes.example.com:8443/api/v3"},
+		{name: "upper-case scheme", baseURL: "HTTPS://api.github.com"},
+		{name: "IPv6 host", baseURL: "https://[::1]:8443"},
+
+		{name: "empty", baseURL: "", wantErr: true},
+		{name: "plain http", baseURL: "http://api.github.com", wantErr: true},
+		{name: "no scheme", baseURL: "api.github.com", wantErr: true},
+		{name: "scheme-relative", baseURL: "//api.github.com", wantErr: true},
+		{name: "other scheme", baseURL: "ftp://api.github.com", wantErr: true},
+		{name: "scheme only", baseURL: "https://", wantErr: true},
+		{name: "no host", baseURL: "https:///api/v3", wantErr: true},
+		{name: "port only", baseURL: "https://:443", wantErr: true},
+		{name: "opaque", baseURL: "https:api.github.com", wantErr: true},
+		{name: "credentials", baseURL: "https://user:hunter2@ghes.example.com", wantErr: true},
+		{name: "user only", baseURL: "https://api.github.com@evil.example", wantErr: true},
+		{name: "query", baseURL: "https://ghes.example.com/api/v3?x=1", wantErr: true},
+		{name: "empty query", baseURL: "https://ghes.example.com/api/v3?", wantErr: true},
+		{name: "fragment", baseURL: "https://ghes.example.com/#/api/v3", wantErr: true},
+		{name: "empty fragment", baseURL: "https://ghes.example.com#", wantErr: true},
+		{name: "leading space", baseURL: " https://api.github.com", wantErr: true},
+		{name: "trailing line break", baseURL: "https://api.github.com\n", wantErr: true},
+		{name: "unparsable with credentials", baseURL: "https://user:hunter2%ZZ@ghes.example.com", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := CheckBaseURL(tt.baseURL)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("CheckBaseURL(%q) error = %v, wantErr %v", tt.baseURL, err, tt.wantErr)
+			}
+			// The URL may hold credentials, and the error ends up in the job log.
+			if err != nil && strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("the error quotes the URL: %v", err)
+			}
+		})
+	}
+}
+
+// TestRequestURL checks how the base URL and the path of a call are joined.
+func TestRequestURL(t *testing.T) {
+	tests := []struct {
+		baseURL string
+		want    string
+	}{
+		{"https://api.github.com", "https://api.github.com/users/owner/installation"},
+		{"https://api.github.com/", "https://api.github.com/users/owner/installation"},
+		{"https://ghes.example.com/api/v3", "https://ghes.example.com/api/v3/users/owner/installation"},
+		{"https://ghes.example.com/api/v3/", "https://ghes.example.com/api/v3/users/owner/installation"},
+		{"https://ghes.example.com/api/v3//", "https://ghes.example.com/api/v3/users/owner/installation"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.baseURL, func(t *testing.T) {
+			var got string
+			c := newClientWithMock(tt.baseURL, "jwt", &mockTransport{
+				roundTripFunc: func(req *http.Request) (*http.Response, error) {
+					got = req.URL.String()
+					return newResponse(http.StatusOK, `{"id": 1}`), nil
+				},
+			})
+
+			if _, err := c.GetInstallationByOwner(context.Background(), "owner"); err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("request URL = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestNoRequestToUncheckedBaseURL checks that the client itself refuses a base
+// URL that CheckBaseURL rejects, whatever its caller checked.
+func TestNoRequestToUncheckedBaseURL(t *testing.T) {
+	for _, baseURL := range []string{"http://api.github.com", "https://user:pass@ghes.example.com", "api.github.com", ""} {
+		t.Run(baseURL, func(t *testing.T) {
+			c := newClientWithMock(baseURL, "jwt", &mockTransport{
+				roundTripFunc: func(req *http.Request) (*http.Response, error) {
+					t.Errorf("a request was sent to %s", req.URL.Redacted())
+					return newResponse(http.StatusTeapot, ""), nil
+				},
+			})
+
+			if _, err := c.GetInstallationByOwner(context.Background(), "owner"); err == nil {
+				t.Error("GetInstallationByOwner: expected an error")
+			}
+			if _, err := c.GetInstallationAccessToken(context.Background(), 1, nil, nil); err == nil {
+				t.Error("GetInstallationAccessToken: expected an error")
+			}
+			if err := c.DeleteInstallationAccessToken(context.Background()); err == nil {
+				t.Error("DeleteInstallationAccessToken: expected an error")
+			}
+		})
+	}
+}
+
+// TestRedirectIsNotFollowed runs the client against real servers. The API
+// server answers every call with a redirect; the target must never see a
+// request, since net/http would send it the Authorization header as well
+// (same host, even over plain http).
+func TestRedirectIsNotFollowed(t *testing.T) {
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		for _, target := range []string{"plain http on the same host", "https on the same host"} {
+			t.Run(http.StatusText(status)+" to "+target, func(t *testing.T) {
+				var followed atomic.Int32
+				var leaked atomic.Value
+				record := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					followed.Add(1)
+					leaked.Store(r.Header.Get("Authorization"))
+					w.WriteHeader(http.StatusNoContent)
+				})
+
+				plain := httptest.NewServer(record)
+				defer plain.Close()
+
+				var location string
+				api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if strings.HasPrefix(r.URL.Path, "/elsewhere") {
+						record(w, r)
+						return
+					}
+					http.Redirect(w, r, location, status)
+				}))
+				defer api.Close()
+
+				if target == "plain http on the same host" {
+					location = plain.URL + "/elsewhere"
+				} else {
+					location = api.URL + "/elsewhere"
+				}
+
+				c := New(api.URL, "secret-token")
+				c.HTTPClient.Transport = api.Client().Transport
+
+				_, err := c.GetInstallationByOwner(context.Background(), "owner")
+				assertRedirectError(t, "GetInstallationByOwner", err, status)
+				_, err = c.GetInstallationAccessToken(context.Background(), 1, nil, nil)
+				assertRedirectError(t, "GetInstallationAccessToken", err, status)
+				err = c.DeleteInstallationAccessToken(context.Background())
+				assertRedirectError(t, "DeleteInstallationAccessToken", err, status)
+
+				if n := followed.Load(); n != 0 {
+					t.Errorf("%d requests followed the redirect, with Authorization %q", n, leaked.Load())
+				}
+			})
+		}
+	}
+}
+
+func assertRedirectError(t *testing.T, call string, err error, status int) {
+	t.Helper()
+	var statusErr *StatusError
+	if !errors.As(err, &statusErr) {
+		t.Errorf("%s error = %v, want a *StatusError", call, err)
+		return
+	}
+	if statusErr.StatusCode != status {
+		t.Errorf("%s status = %d, want %d", call, statusErr.StatusCode, status)
+	}
+	if !strings.Contains(err.Error(), "redirects are not followed") {
+		t.Errorf("%s error does not say that the redirect was not followed: %v", call, err)
+	}
+}
+
+// TestStatusError checks that a caller can tell the status of a failed call,
+// which the post step needs for a token that is no longer valid.
+func TestStatusError(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"message": "Bad credentials"}`)
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, "expired-token")
+	c.HTTPClient.Transport = srv.Client().Transport
+
+	err := c.DeleteInstallationAccessToken(context.Background())
+	var statusErr *StatusError
+	if !errors.As(err, &statusErr) {
+		t.Fatalf("error = %v, want a *StatusError", err)
+	}
+	if statusErr.StatusCode != http.StatusUnauthorized {
+		t.Errorf("StatusCode = %d, want %d", statusErr.StatusCode, http.StatusUnauthorized)
+	}
+	if want := "failed to delete token: 401 Unauthorized"; err.Error() != want {
+		t.Errorf("error = %q, want %q", err.Error(), want)
+	}
+
+	_, err = c.GetInstallationByOwner(context.Background(), "owner")
+	if !errors.As(err, &statusErr) {
+		t.Fatalf("error = %v, want a *StatusError", err)
+	}
+	if want := `failed to get installation: 401 Unauthorized, body: {"message": "Bad credentials"}`; err.Error() != want {
+		t.Errorf("error = %q, want %q", err.Error(), want)
 	}
 }

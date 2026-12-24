@@ -1,5 +1,5 @@
 name: "Create GitHub App Token"
-description: "Create GitHub App Token based on Google Cloud KMSs"
+description: "Create GitHub App Token based on Google Cloud KMS"
 inputs:
   app_id:
     description: "GitHub App ID"
