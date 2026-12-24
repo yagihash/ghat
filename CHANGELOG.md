@@ -1,5 +1,20 @@
 # Changelog
 
+## [v2.6.0](https://github.com/yagihash/ghat/compare/v2.5.3...v2.6.0) - 2026-12-24
+
+### Dependencies
+- chore(deps): update dependency go to v1.27.5 by @renovate[bot] in https://github.com/yagihash/ghat/pull/225
+- fix(deps): update module google.golang.org/api to v0.318.0 by @renovate[bot] in https://github.com/yagihash/ghat/pull/227
+- chore(deps): update yagihash/actions action to v0.4.0 by @renovate[bot] in https://github.com/yagihash/ghat/pull/228
+- fix(deps): update module google.golang.org/api to v0.319.0 by @renovate[bot] in https://github.com/yagihash/ghat/pull/231
+- fix(deps): update module cloud.google.com/go/kms to v1.38.0 by @renovate[bot] in https://github.com/yagihash/ghat/pull/232
+### Other changes
+- ci: list uncategorized changes under Other changes by @yagihash in https://github.com/yagihash/ghat/pull/222
+- ci: move check-actions-security to v0.4.0 (arbitre) by @yagihash in https://github.com/yagihash/ghat/pull/224
+- Remove cicd-sensor/cicd-sensor-action by @yagihash in https://github.com/yagihash/ghat/pull/229
+- chore(renovate): drop the Go groups now in the shared preset by @yagihash in https://github.com/yagihash/ghat/pull/230
+- fix: refuse unknown inputs, never fail the job in post, and tie the image to its commit by @yagihash in https://github.com/yagihash/ghat/pull/233
+
 ## [v2.5.3](https://github.com/yagihash/ghat/compare/v2.5.2...v2.5.3) - 2026-12-11
 
 ## [v2.5.2](https://github.com/yagihash/ghat/compare/v2.5.1...v2.5.2) - 2026-12-09
