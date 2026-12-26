@@ -1,5 +1,11 @@
 # Changelog
 
+## [v2.6.1](https://github.com/yagihash/ghat/compare/v2.6.0...v2.6.1) - 2026-12-26
+
+### Dependencies
+- chore(deps): update golang docker tag to v1.27.5 by @renovate[bot] in https://github.com/yagihash/ghat/pull/234
+- chore(deps): update github actions by @renovate[bot] in https://github.com/yagihash/ghat/pull/236
+
 ## [v2.6.0](https://github.com/yagihash/ghat/compare/v2.5.3...v2.6.0) - 2026-12-24
 
 ### Dependencies
