@@ -72,7 +72,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: yagihash/actions/check-actions-security@7af1ae39acf668cef89d822e34d72fa184db3344 # v0.4.0
+      - uses: yagihash/actions/check-actions-security@a4bd571d6de0056994acc9650996325601b047a7 # v0.4.2
 
   test:
     needs: changes
@@ -128,7 +128,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - uses: yagihash/actions/ci-ok@7af1ae39acf668cef89d822e34d72fa184db3344 # v0.4.0
+      - uses: yagihash/actions/ci-ok@a4bd571d6de0056994acc9650996325601b047a7 # v0.4.2
         with:
           needs: ${{ toJSON(needs) }}
           filter-job: changes
