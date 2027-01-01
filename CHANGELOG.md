@@ -1,5 +1,10 @@
 # Changelog
 
+## [v2.7.1](https://github.com/yagihash/ghat/compare/v2.7.0...v2.7.1) - 2027-01-01
+
+### Dependencies
+- chore(deps): update yagihash/actions action to v0.4.2 by @renovate[bot] in https://github.com/yagihash/ghat/pull/239
+
 ## [v2.7.0](https://github.com/yagihash/ghat/compare/v2.6.0...v2.7.0) - 2026-12-28
 
 ### Dependencies
